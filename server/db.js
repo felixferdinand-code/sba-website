@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const dataDir = process.env.VERCEL ? '/tmp' : path.join(__dirname, 'data')
+const dataDir = process.env.VERCEL ? os.tmpdir() : path.join(__dirname, 'data')
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true })
 
 const DB_PATH = process.env.DB_PATH || path.join(dataDir, process.env.VERCEL ? 'sba-vercel.db' : 'sba.db')
