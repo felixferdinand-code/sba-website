@@ -1,4 +1,4 @@
-import { db } from './db.js'
+import { db, pool } from './db.js'
 import { hashPassword } from './security.js'
 
 const IMG = {
@@ -362,78 +362,93 @@ const leads = [
   { name: 'Dewi Anggraini', email: 'dewi@anggraingroup.com', phone: '081377889900', company: 'Anggraini Group', message: 'Survey lokasi untuk pembangunan hotel boutique di Yogyakarta.', source: 'Kontak', status: 'Contacted', product_interest: 'Survey Lokasi & Studi Kelayakan', budget: 120000000 },
 ]
 
-export function seedIfEmpty() {
-  const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n
+function buildInsert(table, columns, rows) {
+  const values = []
+  const groups = []
+  let index = 1
+  for (const row of rows) {
+    groups.push('(' + columns.map(() => `$${index++}`).join(', ') + ')')
+    values.push(...row)
+  }
+  return { text: `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${groups.join(', ')}`, values }
+}
+
+export async function seedIfEmpty() {
+  const userCount = (await db.prepare('SELECT COUNT(*)::int AS n FROM users').get()).n
   if (userCount === 0) {
-    db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
       'Administrator SBA', 'admin@sumberberkatabadi.co.id', hashPassword('SBA#2026'), 'admin'
     )
   }
-  if (!db.prepare('SELECT 1 FROM users WHERE email = ?').get('demo@sumberberkatabadi.co.id')) {
-    db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
+  if (!(await db.prepare('SELECT 1 FROM users WHERE email = ?').get('demo@sumberberkatabadi.co.id'))) {
+    await db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
       'Demo SBA', 'demo@sumberberkatabadi.co.id', hashPassword('Demo#2026'), 'admin'
     )
   }
-  if (!db.prepare('SELECT 1 FROM users WHERE email = ?').get('user@sumberberkatabadi.co.id')) {
-    db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
+  if (!(await db.prepare('SELECT 1 FROM users WHERE email = ?').get('user@sumberberkatabadi.co.id'))) {
+    await db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(
       'Demo User', 'user@sumberberkatabadi.co.id', hashPassword('User#2026'), 'customer'
     )
   }
 
-  const productCount = db.prepare('SELECT COUNT(*) AS n FROM products').get().n
+  const productCount = (await db.prepare('SELECT COUNT(*)::int AS n FROM products').get()).n
   if (productCount === 0) {
-    const ins = db.prepare(`INSERT INTO products
-      (sku, slug, name, category, subcategory, short_desc, description, price, unit, min_order, specs, bom, image_url, featured)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    for (const p of products) {
-      ins.run(p.sku, p.slug, p.name, p.category, p.subcategory, p.short_desc, p.description,
-        p.price, p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []), p.image_url, p.featured)
-    }
+    const rows = products.map((p) => [
+      p.sku, p.slug, p.name, p.category, p.subcategory, p.short_desc, p.description,
+      p.price, p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []), p.image_url, p.featured,
+    ])
+    const q = buildInsert('products', ['sku', 'slug', 'name', 'category', 'subcategory', 'short_desc', 'description', 'price', 'unit', 'min_order', 'specs', 'bom', 'image_url', 'featured'], rows)
+    await pool.query(q.text, q.values)
   }
 
-  const projectCount = db.prepare('SELECT COUNT(*) AS n FROM projects').get().n
+  const projectCount = (await db.prepare('SELECT COUNT(*)::int AS n FROM projects').get()).n
   if (projectCount === 0) {
-    const ins = db.prepare(`INSERT INTO projects
-      (slug, title, client, location, year, category, description, scope, image_url, featured)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    for (const p of projects) {
-      ins.run(p.slug, p.title, p.client, p.location, p.year, p.category, p.description,
-        JSON.stringify(p.scope), p.image_url, p.featured)
-    }
+    const rows = projects.map((p) => [
+      p.slug, p.title, p.client, p.location, p.year, p.category, p.description,
+      JSON.stringify(p.scope), p.image_url, p.featured,
+    ])
+    const q = buildInsert('projects', ['slug', 'title', 'client', 'location', 'year', 'category', 'description', 'scope', 'image_url', 'featured'], rows)
+    await pool.query(q.text, q.values)
   }
 
-  const leadCount = db.prepare('SELECT COUNT(*) AS n FROM leads').get().n
+  const leadCount = (await db.prepare('SELECT COUNT(*)::int AS n FROM leads').get()).n
   if (leadCount === 0) {
-    const insLead = db.prepare(`INSERT INTO leads
-      (code, name, email, phone, company, message, source, status, product_interest, budget, assigned_to, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))`)
-    const insFollow = db.prepare('INSERT INTO followups (lead_id, type, note, created_by, created_at) VALUES (?, ?, ?, ?, datetime(\'now\', ?))')
+    const day = 86400000
     const adminNames = ['Administrator SBA', 'Administrator SBA', 'Sales SBA']
+    const leadRows = leads.map((l, i) => [
+      'LD-' + String(1001 + i), l.name, l.email, l.phone, l.company, l.message, l.source, l.status,
+      l.product_interest, l.budget, i % 2 === 0 ? adminNames[0] : adminNames[2],
+      new Date(Date.now() - (leads.length - i) * 2 * day),
+    ])
+    const leadInsert = buildInsert('leads', ['code', 'name', 'email', 'phone', 'company', 'message', 'source', 'status', 'product_interest', 'budget', 'assigned_to', 'created_at'], leadRows)
+    const inserted = await pool.query(leadInsert.text + ' RETURNING id, code', leadInsert.values)
+    const idByCode = new Map(inserted.rows.map((row) => [row.code, row.id]))
+
+    const followRows = []
     leads.forEach((l, i) => {
       const code = 'LD-' + String(1001 + i)
-      const createdAt = `-${(leads.length - i) * 2} days`
-      const res = insLead.run(code, l.name, l.email, l.phone, l.company, l.message, l.source, l.status,
-        l.product_interest, l.budget, i % 2 === 0 ? adminNames[0] : adminNames[2], createdAt)
-      const leadId = Number(res.lastInsertRowid)
-      insFollow.run(leadId, 'Lead Masuk', `Lead masuk melalui ${l.source}. Kebutuhan: ${l.message}`, 'Sistem', createdAt)
+      const leadId = idByCode.get(code)
+      const base = Date.now() - (leads.length - i) * 2 * day
+      followRows.push([leadId, 'Lead Masuk', `Lead masuk melalui ${l.source}. Kebutuhan: ${l.message}`, 'Sistem', new Date(base)])
       if (l.status !== 'New Lead') {
-        insFollow.run(leadId, 'Telepon', 'Menghubungi pelanggan untuk konfirmasi kebutuhan dan jadwal survei.', adminNames[i % 3], `-${(leads.length - i) * 2 - 1} days`)
+        followRows.push([leadId, 'Telepon', 'Menghubungi pelanggan untuk konfirmasi kebutuhan dan jadwal survei.', adminNames[i % 3], new Date(base + day)])
       }
       if (l.status === 'Quotation Sent' || l.status === 'Deal') {
-        insFollow.run(leadId, 'Quotation', 'Penawaran harga telah dikirim melalui email. Menunggu konfirmasi klien.', adminNames[i % 3], `-${(leads.length - i) * 2 - 1} days`)
+        followRows.push([leadId, 'Quotation', 'Penawaran harga telah dikirim melalui email. Menunggu konfirmasi klien.', adminNames[i % 3], new Date(base + day)])
       }
       if (l.status === 'Deal') {
-        insFollow.run(leadId, 'Deal', 'Klien menyetujui penawaran. Lanjut ke proses kontrak dan jadwal pelaksanaan.', adminNames[i % 3], '-1 days')
+        followRows.push([leadId, 'Deal', 'Klien menyetujui penawaran. Lanjut ke proses kontrak dan jadwal pelaksanaan.', adminNames[i % 3], new Date(Date.now() - day)])
       }
     })
+    const followInsert = buildInsert('followups', ['lead_id', 'type', 'note', 'created_by', 'created_at'], followRows)
+    await pool.query(followInsert.text, followInsert.values)
   }
 
-  const quoteCount = db.prepare('SELECT COUNT(*) AS n FROM quotations').get().n
+  const quoteCount = (await db.prepare('SELECT COUNT(*)::int AS n FROM quotations').get()).n
   if (quoteCount === 0) {
-    const lead = db.prepare("SELECT id FROM leads WHERE code = 'LD-1002'").get()
-    const rina = db.prepare("SELECT id FROM leads WHERE code = 'LD-1002'").get()
-    const p1 = db.prepare("SELECT * FROM products WHERE sku = 'PRF-RSH-36'").get()
-    const p2 = db.prepare("SELECT * FROM products WHERE sku = 'JSA-DES-01'").get()
+    const rina = await db.prepare("SELECT id FROM leads WHERE code = 'LD-1002'").get()
+    const p1 = await db.prepare("SELECT * FROM products WHERE sku = 'PRF-RSH-36'").get()
+    const p2 = await db.prepare("SELECT * FROM products WHERE sku = 'JSA-DES-01'").get()
     const items = [
       { p: p1, qty: 2 },
       { p: p2, qty: 72 },
@@ -442,19 +457,19 @@ export function seedIfEmpty() {
     const taxRate = 11
     const taxAmount = Math.round(subtotal * taxRate / 100)
     const total = subtotal + taxAmount
-    const res = db.prepare(`INSERT INTO quotations
+    const validUntil = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+    const result = await db.prepare(`INSERT INTO quotations
       (number, token, lead_id, customer_name, customer_email, customer_phone, customer_company,
        project_name, project_location, notes, subtotal, discount, discount_percent, tax_rate, tax_amount, total, status, valid_until, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'Sent', date('now', '+14 days'), datetime('now', '-3 days'))`).run(
-      'QUO-2026-0001', 'demo-quotation-token-rina', rina?.id ?? lead?.id ?? null, 'Rina Wijaya', 'rina.w@mail.com',
-      '081298765432', '', 'Pembangunan 2 Unit Rumah Prefab Tipe 36', 'Bogor, Jawa Barat',
-      'Harga sudah termasuk instalasi dasar. Belum termasuk pekerjaan pondasi dan sertifikasi.', subtotal, taxRate, taxAmount, total
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'Sent', ?, ?)`).run(
+      'QUO-2026-0001', 'demo-quotation-token-rina', rina?.id ?? null, 'Rina Wijaya', 'rina.w@mail.com',
+      '081298765432', '', 'Pembangunan 2 Unit Apple Cabin', 'Bogor, Jawa Barat',
+      'Harga sudah termasuk instalasi dasar. Belum termasuk pekerjaan pondasi dan sertifikasi.', subtotal, taxRate, taxAmount, total, validUntil, new Date(Date.now() - 3 * 86400000)
     )
-    const qid = Number(res.lastInsertRowid)
-    const insItem = db.prepare('INSERT INTO quotation_items (quotation_id, product_id, name, sku, unit, price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    for (const it of items) {
-      insItem.run(qid, it.p.id, it.p.name, it.p.sku, it.p.unit, it.p.price, it.qty, it.p.price * it.qty)
-    }
+    const qid = Number(result.lastInsertRowid)
+    const rowItems = items.map((it) => [qid, it.p.id, it.p.name, it.p.sku, it.p.unit, it.p.price, it.qty, it.p.price * it.qty])
+    const q = buildInsert('quotation_items', ['quotation_id', 'product_id', 'name', 'sku', 'unit', 'price', 'qty', 'line_total'], rowItems)
+    await pool.query(q.text, q.values)
   }
 }
 

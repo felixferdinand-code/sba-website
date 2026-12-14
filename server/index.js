@@ -14,7 +14,7 @@ import {
 import { streamQuotationPdf } from './pdf.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-seedIfEmpty()
+await seedIfEmpty()
 
 const app = express()
 app.set('trust proxy', 1)
@@ -32,27 +32,27 @@ app.use((req, res, next) => {
 
 const ok = (res, data, status = 200) => res.status(status).json({ data })
 
-function nextLeadCode() {
-  let n = 1000 + db.prepare('SELECT COUNT(*) AS c FROM leads').get().c + 1
-  while (db.prepare('SELECT 1 FROM leads WHERE code = ?').get('LD-' + n)) n++
+async function nextLeadCode() {
+  let n = 1000 + (await db.prepare('SELECT COUNT(*)::int AS c FROM leads').get()).c + 1
+  while (await db.prepare('SELECT 1 FROM leads WHERE code = ?').get('LD-' + n)) n++
   return 'LD-' + n
 }
 
-function nextQuoteNumber() {
+async function nextQuoteNumber() {
   const year = new Date().getFullYear()
-  let seq = db.prepare("SELECT COUNT(*) AS c FROM quotations WHERE number LIKE ?").get(`QUO-${year}-%`).c + 1
+  let seq = (await db.prepare("SELECT COUNT(*)::int AS c FROM quotations WHERE number LIKE ?").get(`QUO-${year}-%`)).c + 1
   let number = `QUO-${year}-${String(seq).padStart(4, '0')}`
-  while (db.prepare('SELECT 1 FROM quotations WHERE number = ?').get(number)) {
+  while (await db.prepare('SELECT 1 FROM quotations WHERE number = ?').get(number)) {
     seq++
     number = `QUO-${year}-${String(seq).padStart(4, '0')}`
   }
   return number
 }
 
-function addFollowup(leadId, type, note, createdBy) {
-  db.prepare('INSERT INTO followups (lead_id, type, note, created_by) VALUES (?, ?, ?, ?)')
+async function addFollowup(leadId, type, note, createdBy) {
+  await db.prepare('INSERT INTO followups (lead_id, type, note, created_by) VALUES (?, ?, ?, ?)')
     .run(leadId, type, note, createdBy || 'Sistem')
-  db.prepare("UPDATE leads SET updated_at = datetime('now') WHERE id = ?").run(leadId)
+  await db.prepare("UPDATE leads SET updated_at = datetime('now') WHERE id = ?").run(leadId)
 }
 
 function mapProduct(p) {
@@ -71,18 +71,18 @@ function mapProject(p) {
   return { ...p, scope: parseJsonArray(p.scope, []), featured: !!p.featured }
 }
 
-function getQuoteByToken(token) {
-  const quote = db.prepare('SELECT * FROM quotations WHERE token = ?').get(token)
+async function getQuoteByToken(token) {
+  const quote = await db.prepare('SELECT * FROM quotations WHERE token = ?').get(token)
   if (!quote) return null
-  quote.items = db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
+  quote.items = await db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
   return quote
 }
 
-function getQuoteById(id) {
-  const quote = db.prepare('SELECT * FROM quotations WHERE id = ?').get(id)
+async function getQuoteById(id) {
+  const quote = await db.prepare('SELECT * FROM quotations WHERE id = ?').get(id)
   if (!quote) return null
-  quote.items = db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
-  const lead = quote.lead_id ? db.prepare('SELECT id, code, name, status FROM leads WHERE id = ?').get(quote.lead_id) : null
+  quote.items = await db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
+  const lead = quote.lead_id ? await db.prepare('SELECT id, code, name, status FROM leads WHERE id = ?').get(quote.lead_id) : null
   quote.lead = lead || null
   return quote
 }
@@ -103,25 +103,25 @@ function validateLeadInput(body, { admin = false } = {}) {
 
 // ---------------------------------------------------------------- PUBLIC API
 
-app.get('/api/health', (req, res) => {
-  const dbOk = db.prepare('SELECT 1 AS ok').get().ok === 1
+app.get('/api/health', async (req, res) => {
+  const dbOk = (await db.prepare('SELECT 1 AS ok').get()).ok === 1
   ok(res, { status: 'ok', database: dbOk ? 'connected' : 'error', time: new Date().toISOString() })
 })
 
-app.get('/api/public/home', (req, res) => {
-  const featuredProducts = db.prepare('SELECT * FROM products WHERE active = 1 AND featured = 1 ORDER BY category, id LIMIT 6').all().map(mapProduct)
-  const featuredProjects = db.prepare('SELECT * FROM projects WHERE featured = 1 ORDER BY year DESC, id LIMIT 4').all().map(mapProject)
-  const latestProjects = db.prepare('SELECT * FROM projects ORDER BY year DESC, id DESC LIMIT 8').all().map(mapProject)
+app.get('/api/public/home', async (req, res) => {
+  const featuredProducts = (await db.prepare('SELECT * FROM products WHERE active = 1 AND featured = 1 ORDER BY category, id LIMIT 6').all()).map(mapProduct)
+  const featuredProjects = (await db.prepare('SELECT * FROM projects WHERE featured = 1 ORDER BY year DESC, id LIMIT 4').all()).map(mapProject)
+  const latestProjects = (await db.prepare('SELECT * FROM projects ORDER BY year DESC, id DESC LIMIT 8').all()).map(mapProject)
   const stats = {
-    projects: db.prepare('SELECT COUNT(*) AS c FROM projects').get().c,
-    products: db.prepare('SELECT COUNT(*) AS c FROM products WHERE active = 1').get().c,
-    categories: db.prepare('SELECT COUNT(DISTINCT category) AS c FROM products WHERE active = 1').get().c,
-    leads: db.prepare('SELECT COUNT(*) AS c FROM leads').get().c,
+    projects: (await db.prepare('SELECT COUNT(*)::int AS c FROM projects').get()).c,
+    products: (await db.prepare('SELECT COUNT(*)::int AS c FROM products WHERE active = 1').get()).c,
+    categories: (await db.prepare('SELECT COUNT(DISTINCT category)::int AS c FROM products WHERE active = 1').get()).c,
+    leads: (await db.prepare('SELECT COUNT(*)::int AS c FROM leads').get()).c,
   }
   ok(res, { featuredProducts, featuredProjects, latestProjects, stats })
 })
 
-app.get('/api/public/products', (req, res) => {
+app.get('/api/public/products', async (req, res) => {
   const search = str(req.query.search, { field: 'Pencarian', max: 80 })
   const category = str(req.query.category, { field: 'Kategori', max: 30 })
   const subcategory = str(req.query.subcategory, { field: 'Subkategori', max: 80 })
@@ -133,7 +133,7 @@ app.get('/api/public/products', (req, res) => {
   const where = ['active = 1']
   const params = []
   if (search) {
-    where.push('(name LIKE ? OR short_desc LIKE ? OR subcategory LIKE ? OR sku LIKE ?)')
+    where.push('(name ILIKE ? OR short_desc ILIKE ? OR subcategory ILIKE ? OR sku ILIKE ?)')
     params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`)
   }
   if (category && PRODUCT_CATEGORIES.includes(category)) { where.push('category = ?'); params.push(category) }
@@ -150,51 +150,51 @@ app.get('/api/public/products', (req, res) => {
     name: 'name ASC',
   }[sort] || 'featured DESC, id ASC'
 
-  const items = db.prepare(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY ${orderBy}`).all(...params).map(mapProduct)
-  const subcats = db.prepare('SELECT category, subcategory, COUNT(*) AS total FROM products WHERE active = 1 GROUP BY category, subcategory ORDER BY category, subcategory').all()
+  const items = (await db.prepare(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY ${orderBy}`).all(...params)).map(mapProduct)
+  const subcats = await db.prepare('SELECT category, subcategory, COUNT(*)::int AS total FROM products WHERE active = 1 GROUP BY category, subcategory ORDER BY category, subcategory').all()
   ok(res, { items, total: items.length, subcategories: subcats })
 })
 
-app.get('/api/public/products/:slug', (req, res) => {
-  const product = db.prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug)
+app.get('/api/public/products/:slug', async (req, res) => {
+  const product = await db.prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug)
   if (!product) throw new HttpError(404, 'Produk tidak ditemukan.')
-  const related = db.prepare('SELECT * FROM products WHERE active = 1 AND category = ? AND id != ? ORDER BY featured DESC, id LIMIT 3')
-    .all(product.category, product.id).map(mapProduct)
+  const related = (await db.prepare('SELECT * FROM products WHERE active = 1 AND category = ? AND id != ? ORDER BY featured DESC, id LIMIT 3')
+    .all(product.category, product.id)).map(mapProduct)
   ok(res, { product: mapProduct(product), related })
 })
 
-app.get('/api/public/projects', (req, res) => {
+app.get('/api/public/projects', async (req, res) => {
   const category = str(req.query.category, { field: 'Kategori', max: 60 })
   const params = []
   let sql = 'SELECT * FROM projects'
   if (category) { sql += ' WHERE category = ?'; params.push(category) }
   sql += ' ORDER BY year DESC, id DESC'
-  const items = db.prepare(sql).all(...params).map(mapProject)
-  const categories = db.prepare('SELECT category, COUNT(*) AS total FROM projects GROUP BY category ORDER BY category').all()
+  const items = (await db.prepare(sql).all(...params)).map(mapProject)
+  const categories = await db.prepare('SELECT category, COUNT(*)::int AS total FROM projects GROUP BY category ORDER BY category').all()
   ok(res, { items, total: items.length, categories })
 })
 
-app.get('/api/public/projects/:slug', (req, res) => {
-  const project = db.prepare('SELECT * FROM projects WHERE slug = ?').get(req.params.slug)
+app.get('/api/public/projects/:slug', async (req, res) => {
+  const project = await db.prepare('SELECT * FROM projects WHERE slug = ?').get(req.params.slug)
   if (!project) throw new HttpError(404, 'Proyek tidak ditemukan.')
-  const related = db.prepare('SELECT * FROM projects WHERE id != ? ORDER BY featured DESC, year DESC LIMIT 3').all(project.id).map(mapProject)
+  const related = (await db.prepare('SELECT * FROM projects WHERE id != ? ORDER BY featured DESC, year DESC LIMIT 3').all(project.id)).map(mapProject)
   ok(res, { project: mapProject(project), related })
 })
 
-app.post('/api/public/leads', rateLimit({ windowMs: 60 * 60 * 1000, max: 12, key: 'lead' }), (req, res) => {
+app.post('/api/public/leads', rateLimit({ windowMs: 60 * 60 * 1000, max: 12, key: 'lead' }), async (req, res) => {
   const input = validateLeadInput(req.body || {})
-  const code = nextLeadCode()
+  const code = await nextLeadCode()
   const message = input.message + (input.productInterest ? `\n\nProduk diminati: ${input.productInterest}` : '')
-  const result = db.prepare(`INSERT INTO leads
+  const result = await db.prepare(`INSERT INTO leads
     (code, name, email, phone, company, message, source, status, product_interest, budget)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'New Lead', ?, ?)`).run(
     code, input.name, input.email, input.phone, input.company, message, input.source, input.productInterest, input.budget
   )
-  addFollowup(Number(result.lastInsertRowid), 'Lead Masuk', `Lead masuk melalui ${input.source}.`, 'Sistem')
+  await addFollowup(Number(result.lastInsertRowid), 'Lead Masuk', `Lead masuk melalui ${input.source}.`, 'Sistem')
   ok(res, { id: Number(result.lastInsertRowid), code, message: 'Terima kasih! Tim kami akan menghubungi Anda dalam 1x24 jam kerja.' }, 201)
 })
 
-app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15, key: 'quote' }), requireAuth, (req, res) => {
+app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15, key: 'quote' }), requireAuth, async (req, res) => {
   const body = req.body || {}
   const customerName = str(body.customerName, { field: 'Nama lengkap', min: 2, max: 100, required: true })
   const customerPhone = phone(body.customerPhone, { field: 'Nomor WhatsApp' })
@@ -211,7 +211,7 @@ app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15
   for (const raw of body.items) {
     const productId = num(raw.productId, { field: 'ID produk', min: 1 })
     const qty = num(raw.qty, { field: 'Jumlah', min: 0.01, max: 100000 })
-    const product = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(productId)
+    const product = await db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(productId)
     if (!product) throw new HttpError(422, `Produk #${productId} tidak tersedia.`)
     if (qty < product.min_order) throw new HttpError(422, `Jumlah minimum untuk ${product.name} adalah ${product.min_order} ${product.unit}.`)
     products.push({ product, qty })
@@ -224,21 +224,21 @@ app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15
   const taxAmount = Math.round(subtotal * taxRate / 100)
   const total = subtotal + taxAmount
 
-  const number = nextQuoteNumber()
+  const number = await nextQuoteNumber()
   const token = randomToken(24)
   const validUntil = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   const interest = products.slice(0, 2).map(p => p.product.name).join(', ') + (products.length > 2 ? ` +${products.length - 2} lainnya` : '')
   const leadMessage = `Permintaan quotation ${number} untuk proyek "${projectName}". Item: ${products.map(p => `${p.product.name} (${p.qty} ${p.product.unit})`).join(', ')}.`
-  const code = nextLeadCode()
+  const code = await nextLeadCode()
 
-  const leadRes = db.prepare(`INSERT INTO leads
+  const leadRes = await db.prepare(`INSERT INTO leads
     (code, name, email, phone, company, message, source, status, product_interest, budget)
     VALUES (?, ?, ?, ?, ?, ?, 'Estimator RAB', 'Quotation Sent', ?, ?)`).run(
     code, customerName, customerEmail, customerPhone, customerCompany, leadMessage, interest.slice(0, 160), total
   )
   const leadId = Number(leadRes.lastInsertRowid)
 
-  const quoteRes = db.prepare(`INSERT INTO quotations
+  const quoteRes = await db.prepare(`INSERT INTO quotations
     (number, token, lead_id, user_id, customer_name, customer_email, customer_phone, customer_company,
      project_name, project_location, notes, subtotal, discount, discount_percent, tax_rate, tax_amount, total, status, valid_until)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Sent', ?)`).run(
@@ -246,64 +246,64 @@ app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15
     projectName, projectLocation, notes, subtotal, discount, discountPercent, taxRate, taxAmount, total, validUntil
   )
   const quoteId = Number(quoteRes.lastInsertRowid)
-  const insItem = db.prepare('INSERT INTO quotation_items (quotation_id, product_id, name, sku, unit, price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  const insItem = await db.prepare('INSERT INTO quotation_items (quotation_id, product_id, name, sku, unit, price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
   for (const { product, qty } of products) {
     insItem.run(quoteId, product.id, product.name, product.sku, product.unit, product.price, qty, Math.round(product.price * qty))
   }
-  addFollowup(leadId, 'Quotation', `Quotation ${number} dibuat otomatis dari Estimator RAB. Total ${total.toLocaleString('id-ID')}.`, 'Sistem')
+  await addFollowup(leadId, 'Quotation', `Quotation ${number} dibuat otomatis dari Estimator RAB. Total ${total.toLocaleString('id-ID')}.`, 'Sistem')
 
-  const quote = getQuoteByToken(token)
+  const quote = await getQuoteByToken(token)
   ok(res, { quotation: quote, leadCode: code, publicUrl: `/quotation/${token}` }, 201)
 })
 
-app.get('/api/public/quotations/:token', (req, res) => {
-  const quote = getQuoteByToken(req.params.token)
+app.get('/api/public/quotations/:token', async (req, res) => {
+  const quote = await getQuoteByToken(req.params.token)
   if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
   ok(res, { quotation: quote })
 })
 
-app.get('/api/public/quotations/:token/pdf', (req, res) => {
-  const quote = getQuoteByToken(req.params.token)
+app.get('/api/public/quotations/:token/pdf', async (req, res) => {
+  const quote = await getQuoteByToken(req.params.token)
   if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
   streamQuotationPdf(res, quote, quote.items)
 })
 
 // ---------------------------------------------------------------- AUTH
 
-app.post('/api/auth/register', rateLimit({ windowMs: 60 * 60 * 1000, max: 8, key: 'register' }), (req, res) => {
+app.post('/api/auth/register', rateLimit({ windowMs: 60 * 60 * 1000, max: 8, key: 'register' }), async (req, res) => {
   const body = req.body || {}
   const name = str(body.name, { field: 'Nama lengkap', min: 2, max: 100, required: true })
   const emailValue = email(body.email, { field: 'Email', required: true })
   const password = str(body.password, { field: 'Password', min: 8, max: 200, required: true })
-  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(emailValue)) {
+  if (await db.prepare('SELECT 1 FROM users WHERE email = ?').get(emailValue)) {
     throw new HttpError(409, 'Email sudah terdaftar. Silakan login.')
   }
-  const result = db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'customer')")
+  const result = await db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'customer')")
     .run(name, emailValue, hashPassword(password))
   const userId = Number(result.lastInsertRowid)
-  createSession(res, userId)
+  await createSession(res, userId)
   ok(res, { user: { id: userId, name, email: emailValue, role: 'customer' } }, 201)
 })
 
-app.post('/api/auth/login', rateLimit({ windowMs: 10 * 60 * 1000, max: 10, key: 'login' }), (req, res) => {
+app.post('/api/auth/login', rateLimit({ windowMs: 10 * 60 * 1000, max: 10, key: 'login' }), async (req, res) => {
   const body = req.body || {}
   const emailValue = email(body.email, { field: 'Email', required: true })
   const password = str(body.password, { field: 'Password', min: 1, max: 200, required: true })
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(emailValue)
+  const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(emailValue)
   if (!user || !verifyPassword(password, user.password_hash)) {
     throw new HttpError(401, 'Email atau password salah.')
   }
-  createSession(res, user.id)
+  await createSession(res, user.id)
   ok(res, { user: { id: user.id, name: user.name, email: user.email, role: user.role } })
 })
 
-app.post('/api/auth/logout', (req, res) => {
-  destroySession(req, res)
+app.post('/api/auth/logout', async (req, res) => {
+  await destroySession(req, res)
   ok(res, { message: 'Logout berhasil.' })
 })
 
-app.get('/api/auth/me', (req, res) => {
-  const user = currentUser(req)
+app.get('/api/auth/me', async (req, res) => {
+  const user = await currentUser(req)
   if (!user) throw new HttpError(401, 'Belum login.')
   ok(res, { user: { id: user.id, name: user.name, email: user.email, role: user.role } })
 })
@@ -313,27 +313,27 @@ app.get('/api/auth/me', (req, res) => {
 const admin = express.Router()
 admin.use(requireAdmin)
 
-admin.get('/summary', (req, res) => {
+admin.get('/summary', async (req, res) => {
   const counts = Object.fromEntries(LEAD_STATUSES.map(s => [s, 0]))
-  for (const row of db.prepare('SELECT status, COUNT(*) AS c FROM leads GROUP BY status').all()) counts[row.status] = row.c
+  for (const row of await db.prepare('SELECT status, COUNT(*)::int AS c FROM leads GROUP BY status').all()) counts[row.status] = row.c
   const totalLeads = Object.values(counts).reduce((a, b) => a + b, 0)
-  const newThisMonth = db.prepare("SELECT COUNT(*) AS c FROM leads WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')").get().c
-  const pipelineValue = db.prepare("SELECT COALESCE(SUM(budget),0) AS v FROM leads WHERE status IN ('New Lead','Contacted','Quotation Sent')").get().v
-  const wonValue = db.prepare("SELECT COALESCE(SUM(total),0) AS v FROM quotations WHERE status = 'Accepted'").get().v +
-    db.prepare("SELECT COALESCE(SUM(total),0) AS v FROM quotations WHERE lead_id IN (SELECT id FROM leads WHERE status = 'Deal') AND status != 'Accepted'").get().v
+  const newThisMonth = (await db.prepare("SELECT COUNT(*)::int AS c FROM leads WHERE to_char(created_at, 'YYYY-MM') = to_char(NOW(), 'YYYY-MM')").get()).c
+  const pipelineValue = (await db.prepare("SELECT COALESCE(SUM(budget),0)::float8 AS v FROM leads WHERE status IN ('New Lead','Contacted','Quotation Sent')").get()).v
+  const wonValue = (await db.prepare("SELECT COALESCE(SUM(total),0)::float8 AS v FROM quotations WHERE status = 'Accepted'").get()).v +
+    (await db.prepare("SELECT COALESCE(SUM(total),0)::float8 AS v FROM quotations WHERE lead_id IN (SELECT id FROM leads WHERE status = 'Deal') AND status != 'Accepted'").get()).v
   const quotationCounts = Object.fromEntries(QUOTE_STATUSES.map(s => [s, 0]))
-  for (const row of db.prepare('SELECT status, COUNT(*) AS c FROM quotations GROUP BY status').all()) quotationCounts[row.status] = row.c
-  const recentLeads = db.prepare('SELECT * FROM leads ORDER BY created_at DESC, id DESC LIMIT 6').all()
-  const recentFollowups = db.prepare(`
+  for (const row of await db.prepare('SELECT status, COUNT(*)::int AS c FROM quotations GROUP BY status').all()) quotationCounts[row.status] = row.c
+  const recentLeads = await db.prepare('SELECT * FROM leads ORDER BY created_at DESC, id DESC LIMIT 6').all()
+  const recentFollowups = await db.prepare(`
     SELECT f.*, l.name AS lead_name, l.code AS lead_code FROM followups f
     JOIN leads l ON l.id = f.lead_id ORDER BY f.created_at DESC, f.id DESC LIMIT 8`).all()
-  const monthly = db.prepare(`
-    SELECT strftime('%Y-%m', created_at) AS month, COUNT(*) AS total
-    FROM leads WHERE created_at >= datetime('now', '-5 months', 'start of month')
+  const monthly = await db.prepare(`
+    SELECT to_char(created_at, 'YYYY-MM') AS month, COUNT(*)::int AS total
+    FROM leads WHERE created_at >= date_trunc('month', NOW() - interval '5 months')
     GROUP BY month ORDER BY month`).all()
-  const productCount = db.prepare('SELECT COUNT(*) AS c FROM products WHERE active = 1').get().c
-  const projectCount = db.prepare('SELECT COUNT(*) AS c FROM projects').get().c
-  const quotationTotal = db.prepare('SELECT COUNT(*) AS c FROM quotations').get().c
+  const productCount = (await db.prepare('SELECT COUNT(*)::int AS c FROM products WHERE active = 1').get()).c
+  const projectCount = (await db.prepare('SELECT COUNT(*)::int AS c FROM projects').get()).c
+  const quotationTotal = (await db.prepare('SELECT COUNT(*)::int AS c FROM quotations').get()).c
 
   ok(res, {
     leads: { total: totalLeads, byStatus: counts, newThisMonth, pipelineValue, wonValue },
@@ -343,7 +343,7 @@ admin.get('/summary', (req, res) => {
   })
 })
 
-admin.get('/leads', (req, res) => {
+admin.get('/leads', async (req, res) => {
   const search = str(req.query.search, { field: 'Pencarian', max: 80 })
   const status = str(req.query.status, { field: 'Status', max: 30 })
   const page = Math.max(1, Number(req.query.page) || 1)
@@ -351,82 +351,82 @@ admin.get('/leads', (req, res) => {
   const where = []
   const params = []
   if (search) {
-    where.push('(name LIKE ? OR email LIKE ? OR phone LIKE ? OR company LIKE ? OR code LIKE ?)')
+    where.push('(name ILIKE ? OR email ILIKE ? OR phone ILIKE ? OR company ILIKE ? OR code ILIKE ?)')
     params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`)
   }
   if (status && LEAD_STATUSES.includes(status)) { where.push('status = ?'); params.push(status) }
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : ''
-  const total = db.prepare(`SELECT COUNT(*) AS c FROM leads ${whereSql}`).get(...params).c
-  const items = db.prepare(`SELECT * FROM leads ${whereSql} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`)
+  const total = (await db.prepare(`SELECT COUNT(*)::int AS c FROM leads ${whereSql}`).get(...params)).c
+  const items = await db.prepare(`SELECT * FROM leads ${whereSql} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`)
     .all(...params, limit, (page - 1) * limit)
   const counts = Object.fromEntries(LEAD_STATUSES.map(s => [s, 0]))
-  for (const row of db.prepare('SELECT status, COUNT(*) AS c FROM leads GROUP BY status').all()) counts[row.status] = row.c
+  for (const row of await db.prepare('SELECT status, COUNT(*)::int AS c FROM leads GROUP BY status').all()) counts[row.status] = row.c
   ok(res, { items, total, page, pages: Math.max(1, Math.ceil(total / limit)), counts })
 })
 
-admin.post('/leads', (req, res) => {
+admin.post('/leads', async (req, res) => {
   const input = validateLeadInput(req.body || {}, { admin: true })
-  const result = db.prepare(`INSERT INTO leads
+  const result = await db.prepare(`INSERT INTO leads
     (code, name, email, phone, company, message, source, status, product_interest, budget, assigned_to)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    nextLeadCode(), input.name, input.email, input.phone, input.company, input.message,
+    await nextLeadCode(), input.name, input.email, input.phone, input.company, input.message,
     input.source || 'Manual', input.status, input.productInterest, input.budget, req.user.name
   )
   const id = Number(result.lastInsertRowid)
-  addFollowup(id, 'Lead Masuk', 'Lead ditambahkan manual oleh admin.', req.user.name)
-  ok(res, { lead: db.prepare('SELECT * FROM leads WHERE id = ?').get(id) }, 201)
+  await addFollowup(id, 'Lead Masuk', 'Lead ditambahkan manual oleh admin.', req.user.name)
+  ok(res, { lead: await db.prepare('SELECT * FROM leads WHERE id = ?').get(id) }, 201)
 })
 
-admin.get('/leads/:id', (req, res) => {
-  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)
+admin.get('/leads/:id', async (req, res) => {
+  const lead = await db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)
   if (!lead) throw new HttpError(404, 'Lead tidak ditemukan.')
-  lead.followups = db.prepare('SELECT * FROM followups WHERE lead_id = ? ORDER BY created_at DESC, id DESC').all(lead.id)
-  lead.quotations = db.prepare('SELECT id, number, token, total, status, created_at, project_name FROM quotations WHERE lead_id = ? ORDER BY id DESC').all(lead.id)
+  lead.followups = await db.prepare('SELECT * FROM followups WHERE lead_id = ? ORDER BY created_at DESC, id DESC').all(lead.id)
+  lead.quotations = await db.prepare('SELECT id, number, token, total, status, created_at, project_name FROM quotations WHERE lead_id = ? ORDER BY id DESC').all(lead.id)
   ok(res, { lead })
 })
 
-admin.patch('/leads/:id', (req, res) => {
-  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)
+admin.patch('/leads/:id', async (req, res) => {
+  const lead = await db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)
   if (!lead) throw new HttpError(404, 'Lead tidak ditemukan.')
   const status = oneOf(req.body?.status, LEAD_STATUSES, 'Status lead')
   if (status === lead.status) {
     return ok(res, { lead, message: 'Status tidak berubah.' })
   }
-  db.prepare("UPDATE leads SET status = ?, updated_at = datetime('now') WHERE id = ?").run(status, lead.id)
-  addFollowup(lead.id, 'Catatan', `Status lead diubah dari "${lead.status}" menjadi "${status}".`, req.user.name)
-  ok(res, { lead: db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id), message: `Status diubah menjadi ${status}.` })
+  await db.prepare("UPDATE leads SET status = ?, updated_at = datetime('now') WHERE id = ?").run(status, lead.id)
+  await addFollowup(lead.id, 'Catatan', `Status lead diubah dari "${lead.status}" menjadi "${status}".`, req.user.name)
+  ok(res, { lead: await db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id), message: `Status diubah menjadi ${status}.` })
 })
 
-admin.delete('/leads/:id', (req, res) => {
-  const lead = db.prepare('SELECT id FROM leads WHERE id = ?').get(req.params.id)
+admin.delete('/leads/:id', async (req, res) => {
+  const lead = await db.prepare('SELECT id FROM leads WHERE id = ?').get(req.params.id)
   if (!lead) throw new HttpError(404, 'Lead tidak ditemukan.')
-  db.prepare('DELETE FROM leads WHERE id = ?').run(lead.id)
+  await db.prepare('DELETE FROM leads WHERE id = ?').run(lead.id)
   ok(res, { message: 'Lead dihapus.' })
 })
 
-admin.post('/leads/:id/followups', (req, res) => {
-  const lead = db.prepare('SELECT id FROM leads WHERE id = ?').get(req.params.id)
+admin.post('/leads/:id/followups', async (req, res) => {
+  const lead = await db.prepare('SELECT id FROM leads WHERE id = ?').get(req.params.id)
   if (!lead) throw new HttpError(404, 'Lead tidak ditemukan.')
   const type = oneOf(req.body?.type || 'Catatan', FOLLOWUP_TYPES, 'Jenis follow-up')
   const note = str(req.body?.note, { field: 'Catatan follow-up', min: 3, max: 1500, required: true })
-  db.prepare('INSERT INTO followups (lead_id, type, note, created_by) VALUES (?, ?, ?, ?)').run(lead.id, type, note, req.user.name)
-  db.prepare("UPDATE leads SET updated_at = datetime('now') WHERE id = ?").run(lead.id)
-  const followups = db.prepare('SELECT * FROM followups WHERE lead_id = ? ORDER BY created_at DESC, id DESC').all(lead.id)
+  await db.prepare('INSERT INTO followups (lead_id, type, note, created_by) VALUES (?, ?, ?, ?)').run(lead.id, type, note, req.user.name)
+  await db.prepare("UPDATE leads SET updated_at = datetime('now') WHERE id = ?").run(lead.id)
+  const followups = await db.prepare('SELECT * FROM followups WHERE lead_id = ? ORDER BY created_at DESC, id DESC').all(lead.id)
   ok(res, { followups, message: 'Follow-up tersimpan.' }, 201)
 })
 
-admin.get('/products', (req, res) => {
+admin.get('/products', async (req, res) => {
   const search = str(req.query.search, { field: 'Pencarian', max: 80 })
   const category = str(req.query.category, { field: 'Kategori', max: 30 })
   const where = []
   const params = []
   if (search) {
-    where.push('(name LIKE ? OR sku LIKE ? OR subcategory LIKE ?)')
+    where.push('(name ILIKE ? OR sku ILIKE ? OR subcategory ILIKE ?)')
     params.push(`%${search}%`, `%${search}%`, `%${search}%`)
   }
   if (category && PRODUCT_CATEGORIES.includes(category)) { where.push('category = ?'); params.push(category) }
   const sql = `SELECT * FROM products ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC`
-  const items = db.prepare(sql).all(...params).map(mapProduct)
+  const items = (await db.prepare(sql).all(...params)).map(mapProduct)
   ok(res, { items, total: items.length })
 })
 
@@ -458,45 +458,45 @@ function validateProduct(body) {
   return { name, category, subcategory, shortDesc, description, price, unit, minOrder, specs, bom, imageUrl, featured, active, sku, slug }
 }
 
-admin.post('/products', (req, res) => {
+admin.post('/products', async (req, res) => {
   const p = validateProduct(req.body || {})
-  if (db.prepare('SELECT 1 FROM products WHERE sku = ?').get(p.sku)) throw new HttpError(409, 'SKU sudah digunakan.')
-  if (db.prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) throw new HttpError(409, 'Slug sudah digunakan.')
-  const result = db.prepare(`INSERT INTO products
+  if (await db.prepare('SELECT 1 FROM products WHERE sku = ?').get(p.sku)) throw new HttpError(409, 'SKU sudah digunakan.')
+  if (await db.prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) throw new HttpError(409, 'Slug sudah digunakan.')
+  const result = await db.prepare(`INSERT INTO products
     (slug, sku, name, category, subcategory, short_desc, description, price, unit, min_order, specs, bom, image_url, featured, active)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.unit,
     p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), p.imageUrl, p.featured, p.active
   )
-  ok(res, { product: mapProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
+  ok(res, { product: mapProduct(await db.prepare('SELECT * FROM products WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
 })
 
-admin.put('/products/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)
+admin.put('/products/:id', async (req, res) => {
+  const existing = await db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id)
   if (!existing) throw new HttpError(404, 'Produk tidak ditemukan.')
   const body = { ...(req.body || {}) }
   if (body.slug === undefined) body.slug = existing.slug
   const p = validateProduct(body)
   if (req.body?.bom === undefined) p.bom = parseJsonArray(existing.bom, [])
-  if (db.prepare('SELECT 1 FROM products WHERE sku = ? AND id != ?').get(p.sku, existing.id)) throw new HttpError(409, 'SKU sudah digunakan produk lain.')
-  if (db.prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, existing.id)) throw new HttpError(409, 'Slug sudah digunakan produk lain.')
-  db.prepare(`UPDATE products SET slug=?, sku=?, name=?, category=?, subcategory=?, short_desc=?, description=?,
+  if (await db.prepare('SELECT 1 FROM products WHERE sku = ? AND id != ?').get(p.sku, existing.id)) throw new HttpError(409, 'SKU sudah digunakan produk lain.')
+  if (await db.prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, existing.id)) throw new HttpError(409, 'Slug sudah digunakan produk lain.')
+  await db.prepare(`UPDATE products SET slug=?, sku=?, name=?, category=?, subcategory=?, short_desc=?, description=?,
     price=?, unit=?, min_order=?, specs=?, bom=?, image_url=?, featured=?, active=?, updated_at=datetime('now') WHERE id=?`).run(
     p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.unit,
     p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), p.imageUrl, p.featured, p.active, existing.id
   )
-  ok(res, { product: mapProduct(db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id)) })
+  ok(res, { product: mapProduct(await db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id)) })
 })
 
-admin.delete('/products/:id', (req, res) => {
-  const existing = db.prepare('SELECT id FROM products WHERE id = ?').get(req.params.id)
+admin.delete('/products/:id', async (req, res) => {
+  const existing = await db.prepare('SELECT id FROM products WHERE id = ?').get(req.params.id)
   if (!existing) throw new HttpError(404, 'Produk tidak ditemukan.')
-  db.prepare('DELETE FROM products WHERE id = ?').run(existing.id)
+  await db.prepare('DELETE FROM products WHERE id = ?').run(existing.id)
   ok(res, { message: 'Produk dihapus. Snapshot harga pada quotation lama tetap tersimpan.' })
 })
 
-admin.get('/projects', (req, res) => {
-  const items = db.prepare('SELECT * FROM projects ORDER BY year DESC, id DESC').all().map(mapProject)
+admin.get('/projects', async (req, res) => {
+  const items = (await db.prepare('SELECT * FROM projects ORDER BY year DESC, id DESC').all()).map(mapProject)
   ok(res, { items, total: items.length })
 })
 
@@ -515,35 +515,35 @@ function validateProject(body) {
   return { title, client, location, year, category, description, scope, imageUrl, featured, slug }
 }
 
-admin.post('/projects', (req, res) => {
+admin.post('/projects', async (req, res) => {
   const p = validateProject(req.body || {})
-  if (db.prepare('SELECT 1 FROM projects WHERE slug = ?').get(p.slug)) throw new HttpError(409, 'Slug proyek sudah digunakan.')
-  const result = db.prepare(`INSERT INTO projects (slug, title, client, location, year, category, description, scope, image_url, featured)
+  if (await db.prepare('SELECT 1 FROM projects WHERE slug = ?').get(p.slug)) throw new HttpError(409, 'Slug proyek sudah digunakan.')
+  const result = await db.prepare(`INSERT INTO projects (slug, title, client, location, year, category, description, scope, image_url, featured)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     p.slug, p.title, p.client, p.location, p.year, p.category, p.description, JSON.stringify(p.scope), p.imageUrl, p.featured
   )
-  ok(res, { project: mapProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
+  ok(res, { project: mapProject(await db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
 })
 
-admin.put('/projects/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id)
+admin.put('/projects/:id', async (req, res) => {
+  const existing = await db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id)
   if (!existing) throw new HttpError(404, 'Proyek tidak ditemukan.')
   const p = validateProject(req.body || {})
-  if (db.prepare('SELECT 1 FROM projects WHERE slug = ? AND id != ?').get(p.slug, existing.id)) throw new HttpError(409, 'Slug proyek sudah digunakan.')
-  db.prepare(`UPDATE projects SET slug=?, title=?, client=?, location=?, year=?, category=?, description=?, scope=?, image_url=?, featured=? WHERE id=?`).run(
+  if (await db.prepare('SELECT 1 FROM projects WHERE slug = ? AND id != ?').get(p.slug, existing.id)) throw new HttpError(409, 'Slug proyek sudah digunakan.')
+  await db.prepare(`UPDATE projects SET slug=?, title=?, client=?, location=?, year=?, category=?, description=?, scope=?, image_url=?, featured=? WHERE id=?`).run(
     p.slug, p.title, p.client, p.location, p.year, p.category, p.description, JSON.stringify(p.scope), p.imageUrl, p.featured, existing.id
   )
-  ok(res, { project: mapProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(existing.id)) })
+  ok(res, { project: mapProject(await db.prepare('SELECT * FROM projects WHERE id = ?').get(existing.id)) })
 })
 
-admin.delete('/projects/:id', (req, res) => {
-  const existing = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)
+admin.delete('/projects/:id', async (req, res) => {
+  const existing = await db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)
   if (!existing) throw new HttpError(404, 'Proyek tidak ditemukan.')
-  db.prepare('DELETE FROM projects WHERE id = ?').run(existing.id)
+  await db.prepare('DELETE FROM projects WHERE id = ?').run(existing.id)
   ok(res, { message: 'Proyek dihapus.' })
 })
 
-admin.get('/quotations', (req, res) => {
+admin.get('/quotations', async (req, res) => {
   const status = str(req.query.status, { field: 'Status', max: 30 })
   const search = str(req.query.search, { field: 'Pencarian', max: 80 })
   const where = []
@@ -556,37 +556,37 @@ admin.get('/quotations', (req, res) => {
   const sql = `SELECT q.*, l.code AS lead_code, l.status AS lead_status FROM quotations q
     LEFT JOIN leads l ON l.id = q.lead_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY q.id DESC`
-  const items = db.prepare(sql).all(...params)
+  const items = await db.prepare(sql).all(...params)
   ok(res, { items, total: items.length })
 })
 
-admin.get('/quotations/:id', (req, res) => {
-  const quote = getQuoteById(req.params.id)
+admin.get('/quotations/:id', async (req, res) => {
+  const quote = await getQuoteById(req.params.id)
   if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
   ok(res, { quotation: quote })
 })
 
-admin.patch('/quotations/:id', (req, res) => {
-  const quote = db.prepare('SELECT * FROM quotations WHERE id = ?').get(req.params.id)
+admin.patch('/quotations/:id', async (req, res) => {
+  const quote = await db.prepare('SELECT * FROM quotations WHERE id = ?').get(req.params.id)
   if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
   const status = oneOf(req.body?.status, QUOTE_STATUSES, 'Status quotation')
-  db.prepare('UPDATE quotations SET status = ? WHERE id = ?').run(status, quote.id)
+  await db.prepare('UPDATE quotations SET status = ? WHERE id = ?').run(status, quote.id)
   if (quote.lead_id) {
     if (status === 'Accepted') {
-      db.prepare("UPDATE leads SET status = 'Deal', updated_at = datetime('now') WHERE id = ? AND status != 'Cancelled'").run(quote.lead_id)
-      addFollowup(quote.lead_id, 'Deal', `Quotation ${quote.number} diterima klien.`, req.user.name)
+      await db.prepare("UPDATE leads SET status = 'Deal', updated_at = datetime('now') WHERE id = ? AND status != 'Cancelled'").run(quote.lead_id)
+      await addFollowup(quote.lead_id, 'Deal', `Quotation ${quote.number} diterima klien.`, req.user.name)
     } else if (status === 'Sent') {
-      db.prepare("UPDATE leads SET status = 'Quotation Sent', updated_at = datetime('now') WHERE id = ? AND status NOT IN ('Deal','Cancelled')").run(quote.lead_id)
-      addFollowup(quote.lead_id, 'Quotation', `Quotation ${quote.number} ditandai terkirim.`, req.user.name)
+      await db.prepare("UPDATE leads SET status = 'Quotation Sent', updated_at = datetime('now') WHERE id = ? AND status NOT IN ('Deal','Cancelled')").run(quote.lead_id)
+      await addFollowup(quote.lead_id, 'Quotation', `Quotation ${quote.number} ditandai terkirim.`, req.user.name)
     } else {
-      addFollowup(quote.lead_id, 'Catatan', `Status quotation ${quote.number} diubah menjadi ${status}.`, req.user.name)
+      await addFollowup(quote.lead_id, 'Catatan', `Status quotation ${quote.number} diubah menjadi ${status}.`, req.user.name)
     }
   }
-  ok(res, { quotation: getQuoteById(quote.id), message: `Status quotation diubah menjadi ${status}.` })
+  ok(res, { quotation: await getQuoteById(quote.id), message: `Status quotation diubah menjadi ${status}.` })
 })
 
-admin.get('/quotations/:id/pdf', (req, res) => {
-  const quote = getQuoteById(req.params.id)
+admin.get('/quotations/:id/pdf', async (req, res) => {
+  const quote = await getQuoteById(req.params.id)
   if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
   streamQuotationPdf(res, quote, quote.items)
 })
@@ -598,9 +598,9 @@ app.use('/api/admin', admin)
 const account = express.Router()
 account.use(requireAuth)
 
-account.get('/summary', (req, res) => {
-  const rows = db.prepare('SELECT status, COUNT(*) AS count, COALESCE(SUM(total),0) AS value FROM quotations WHERE user_id = ? GROUP BY status').all(req.user.id)
-  const total = db.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(total),0) AS value FROM quotations WHERE user_id = ?').get(req.user.id)
+account.get('/summary', async (req, res) => {
+  const rows = await db.prepare('SELECT status, COUNT(*)::int AS count, COALESCE(SUM(total),0)::float8 AS value FROM quotations WHERE user_id = ? GROUP BY status').all(req.user.id)
+  const total = await db.prepare('SELECT COUNT(*)::int AS count, COALESCE(SUM(total),0)::float8 AS value FROM quotations WHERE user_id = ?').get(req.user.id)
   ok(res, {
     total: total.count,
     totalValue: total.value,
@@ -609,8 +609,8 @@ account.get('/summary', (req, res) => {
   })
 })
 
-account.get('/quotations', (req, res) => {
-  const items = db.prepare(`SELECT id, number, token, project_name, project_location, subtotal, tax_amount, total, status, valid_until, created_at
+account.get('/quotations', async (req, res) => {
+  const items = await db.prepare(`SELECT id, number, token, project_name, project_location, subtotal, tax_amount, total, status, valid_until, created_at
     FROM quotations WHERE user_id = ? ORDER BY id DESC`).all(req.user.id)
   ok(res, { items, total: items.length })
 })

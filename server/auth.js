@@ -4,11 +4,11 @@ import { sha256, randomToken } from './security.js'
 const COOKIE = 'sba_session'
 const SESSION_DAYS = 7
 
-export function createSession(res, userId) {
+export async function createSession(res, userId) {
   const token = randomToken(32)
   const expiresAt = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now())
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(sha256(token), userId, expiresAt)
+  await db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now())
+  await db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(sha256(token), userId, expiresAt)
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
@@ -18,16 +18,16 @@ export function createSession(res, userId) {
   })
 }
 
-export function destroySession(req, res) {
+export async function destroySession(req, res) {
   const token = req.cookies?.[COOKIE]
-  if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token))
+  if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token))
   res.clearCookie(COOKIE, { path: '/' })
 }
 
-export function currentUser(req) {
+export async function currentUser(req) {
   const token = req.cookies?.[COOKIE]
   if (!token) return null
-  const row = db.prepare(`
+  const row = await db.prepare(`
     SELECT u.id, u.name, u.email, u.role, s.expires_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ?
@@ -35,19 +35,27 @@ export function currentUser(req) {
   return row || null
 }
 
-export function requireAuth(req, res, next) {
-  const user = currentUser(req)
-  if (!user) return res.status(401).json({ error: 'Sesi berakhir. Silakan login kembali.' })
-  req.user = user
-  next()
+export async function requireAuth(req, res, next) {
+  try {
+    const user = await currentUser(req)
+    if (!user) return res.status(401).json({ error: 'Sesi berakhir. Silakan login kembali.' })
+    req.user = user
+    next()
+  } catch (err) {
+    next(err)
+  }
 }
 
-export function requireAdmin(req, res, next) {
-  const user = currentUser(req)
-  if (!user) return res.status(401).json({ error: 'Sesi berakhir. Silakan login kembali.' })
-  if (user.role !== 'admin') return res.status(403).json({ error: 'Area ini khusus administrator.' })
-  req.user = user
-  next()
+export async function requireAdmin(req, res, next) {
+  try {
+    const user = await currentUser(req)
+    if (!user) return res.status(401).json({ error: 'Sesi berakhir. Silakan login kembali.' })
+    if (user.role !== 'admin') return res.status(403).json({ error: 'Area ini khusus administrator.' })
+    req.user = user
+    next()
+  } catch (err) {
+    next(err)
+  }
 }
 
 export function originGuard(req, res, next) {

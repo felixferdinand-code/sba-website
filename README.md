@@ -22,17 +22,25 @@ Website integrated construction partner + admin CRM untuk **CV Sumber Berkat Aba
 
 ## Menjalankan lokal
 
+1. Salin `.env.example` menjadi `.env.local`, lalu isi kredensial Supabase:
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `SUPABASE_DB_URL` (connection string Postgres dari Supabase)
+2. Jalankan:
+
 ```bash
 npm install
 npm run build
 npm run start
 ```
 
-Buka `http://localhost:4000`.
+Buka `http://localhost:4000`. Tabel database dibuat otomatis saat pertama kali terhubung ke Supabase.
 
 ## Deploy ke Vercel
 
 - Frontend di-build ke `client-dist`.
 - API Express berjalan sebagai Vercel Function melalui `api/index.js`.
-- Konfigurasi ada di `vercel.json`; Node.js runtime yang dipakai adalah Node 24 (`node:sqlite`).
-- **Catatan penyimpanan:** pada Vercel, SQLite ditulis ke `/tmp` karena filesystem function bersifat sementara. Data demo/login dapat kembali ke data seed saat instance dingin dimulai ulang. Untuk data permanen, gunakan database terkelola (mis. Neon/Postgres) atau host dengan volume persisten.
+- Konfigurasi ada di `vercel.json`; Node.js runtime yang dipakai adalah Node 24.
+- Environment variables yang perlu diatur di Vercel (Production/Preview/Development): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, dan `SUPABASE_DB_URL`.
+- Database yang dipakai adalah **Supabase Postgres**, sehingga data login, quotation, dan CRM tersimpan permanen.
