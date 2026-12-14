@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <rect width="800" height="600" fill="#0B1B33"/>
+  <g stroke="#173357" stroke-width="1">
+    <path d="M0 100h800M0 200h800M0 300h800M0 400h800M0 500h800"/>
+    <path d="M100 0v600M200 0v600M300 0v600M400 0v600M500 0v600M600 0v600M700 0v600"/>
+  </g>
+  <path d="M300 420 400 180l100 240h-56l-44-110-44 110z" fill="#F97316" opacity=".9"/>
+  <text x="400" y="500" fill="#8FA3BF" font-family="Arial, sans-serif" font-size="20" text-anchor="middle">SUMBER BERKAT ABADI</text>
+</svg>
