@@ -67,8 +67,8 @@ export default function QuotationView({ scope = 'account' }) {
             <div>
               <Logo />
               <p className="quote-company">CV Sumber Berkat Abadi<br />Integrated Construction · Prefabrikasi · Material</p>
-              <p className="quote-company-contact"><MapPin size={13} /> Gedung SBA, Jl. Jend. Sudirman Kav. 52-53, Jakarta 12190</p>
-              <p className="quote-company-contact"><Phone size={13} /> +62 21 5000 8899 · <Mail size={13} /> sales@sumberberkatabadi.co.id</p>
+              <p className="quote-company-contact"><MapPin size={13} /> Jl. Surya Bhuana IC Gg.II No.2, Kerobokan Kaja, Kuta Utara Badung</p>
+              <p className="quote-company-contact"><Phone size={13} /> 082147228343 · <Mail size={13} /> cv.sumba.bali2018@gmail.com</p>
             </div>
             <div className="quote-title">
               <span>PENAWARAN HARGA</span>
@@ -200,7 +200,7 @@ export default function QuotationView({ scope = 'account' }) {
             <p>Tim kami siap membantu penyesuaian lingkup, jadwal, atau metode pembayaran.</p>
           </div>
           <div className="quote-cta-actions">
-            <a href={`https://wa.me/6281210008899?text=${encodeURIComponent(`Halo SBA, saya ingin menindaklanjuti quotation ${q.number}.`)}`} target="_blank" rel="noreferrer" className="btn btn-primary">Hubungi via WhatsApp</a>
+            <a href={`https://wa.me/6282147228343?text=${encodeURIComponent(`Halo SBA, saya ingin menindaklanjuti quotation ${q.number}.`)}`} target="_blank" rel="noreferrer" className="btn btn-primary">Hubungi via WhatsApp</a>
             <Link to="/kontak" className="btn btn-outline">Kirim pesan <ArrowRight size={16} /></Link>
           </div>
         </div>

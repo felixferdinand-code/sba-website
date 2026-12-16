@@ -31,7 +31,7 @@ export function streamQuotationPdf(res, quote, items) {
   doc.font('Helvetica').fontSize(9).fillColor('#CBD5E1')
     .text('Sumber Berkat Abadi  •  Integrated Construction', left, 68)
   doc.fillColor(ORANGE).font('Helvetica-Bold').fontSize(9)
-    .text('sumberberkatabadi.co.id', left, 84)
+    .text('cv.sumba.bali2018@gmail.com', left, 84)
   doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(18)
     .text('PENAWARAN HARGA', 300, 42, { width: right - 300, align: 'right' })
   doc.font('Helvetica').fontSize(10).fillColor('#CBD5E1')
@@ -132,7 +132,7 @@ export function streamQuotationPdf(res, quote, items) {
   y += 36
   doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(9).text('Hormat kami,', left, y)
   doc.fillColor(GRAY).font('Helvetica').fontSize(8).text('CV Sumber Berkat Abadi', left, y + 42)
-  doc.text('sales@sumberberkatabadi.co.id  •  +62 21 5000 8899', left, y + 54)
+  doc.text('cv.sumba.bali2018@gmail.com  •  082147228343', left, y + 54)
 
   doc.end()
 }

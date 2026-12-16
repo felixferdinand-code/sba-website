@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import { Spinner } from '../components/States'
-import { CheckCircle, Clock, Mail, MapPin, Phone, Send, WhatsApp, ArrowRight } from '../components/Icons'
+import { Building, CheckCircle, Clock, Mail, MapPin, Phone, Send, WhatsApp, ArrowRight } from '../components/Icons'
 import { api } from '../lib/api'
 import { useToast } from '../context/ToastContext'
 
@@ -131,32 +131,36 @@ export default function Contact() {
           <aside className="contact-side">
             <div className="contact-info-card">
               <h3>Hubungi langsung</h3>
-              <p className="contact-info-sub">Pilih kanal yang paling nyaman untuk terhubung dengan tim SBA.</p>
+              <p className="contact-info-sub">Pilih kanal yang paling nyaman untuk terhubung dengan tim CV. Sumber Berkat Abadi.</p>
               <div className="contact-line-list">
-                <a href="https://wa.me/6281210008899" target="_blank" rel="noreferrer" className="contact-line contact-line--wa">
+                <div className="contact-line contact-line--name">
+                  <span className="contact-line-icon"><Building size={19} /></span>
+                  <div><span>Nama</span><strong>CV. Sumber Berkat Abadi</strong></div>
+                </div>
+                <a href="https://wa.me/6282147228343" target="_blank" rel="noreferrer" className="contact-line contact-line--wa">
                   <span className="contact-line-icon"><WhatsApp size={19} /></span>
-                  <div><span>WhatsApp</span><strong>+62 812 1000 8899</strong></div>
+                  <div><span>WhatsApp</span><strong>0821 4722 8343</strong></div>
                   <ArrowRight size={15} className="contact-line-arrow" />
                 </a>
-                <a href="tel:+622150008899" className="contact-line contact-line--phone">
+                <a href="tel:+6282147228343" className="contact-line contact-line--phone">
                   <span className="contact-line-icon"><Phone size={19} /></span>
-                  <div><span>Telepon kantor</span><strong>+62 21 5000 8899</strong></div>
+                  <div><span>No. Telp</span><strong>082147228343</strong></div>
                   <ArrowRight size={15} className="contact-line-arrow" />
                 </a>
-                <a href="mailto:sales@sumberberkatabadi.co.id" className="contact-line contact-line--mail">
+                <a href="mailto:cv.sumba.bali2018@gmail.com" className="contact-line contact-line--mail">
                   <span className="contact-line-icon"><Mail size={19} /></span>
-                  <div><span>Email</span><strong>sales@sumberberkatabadi.co.id</strong></div>
+                  <div><span>Email</span><strong>cv.sumba.bali2018@gmail.com</strong></div>
                   <ArrowRight size={15} className="contact-line-arrow" />
                 </a>
               </div>
               <div className="contact-line-list contact-line-list--info">
                 <div className="contact-line contact-line--address">
                   <span className="contact-line-icon"><MapPin size={19} /></span>
-                  <div><span>Kantor pusat</span><strong>Gedung SBA, Jl. Jend. Sudirman Kav. 52-53, Jakarta Selatan 12190</strong></div>
+                  <div><span>Alamat</span><strong>Jl. Surya Bhuana IC Gg.II No.2, Kerobokan Kaja, Kuta Utara Badung</strong></div>
                 </div>
                 <div className="contact-line contact-line--clock">
                   <span className="contact-line-icon"><Clock size={19} /></span>
-                  <div><span>Jam operasional</span><strong>Senin–Jumat, 08.30–17.30 WIB</strong></div>
+                  <div><span>Jam operasional</span><strong>Senin–Jumat, 08.30–17.30 WITA</strong></div>
                 </div>
               </div>
             </div>

@@ -87,8 +87,8 @@ export default function PublicLayout() {
             </Link>
             <Link to="/estimator" className="btn btn-outline btn-block"><Cart size={18} /> Estimator RAB {count > 0 && `(${count})`}</Link>
             <Link to="/kontak" className="btn btn-primary btn-block">Konsultasi Gratis</Link>
-            <a href="https://wa.me/6281210008899" target="_blank" rel="noreferrer" className="mobile-contact">
-              <WhatsApp size={18} /> +62 812 1000 8899
+            <a href="https://wa.me/6282147228343" target="_blank" rel="noreferrer" className="mobile-contact">
+              <WhatsApp size={18} /> 0821 4722 8343
             </a>
           </div>
         </div>
@@ -98,7 +98,7 @@ export default function PublicLayout() {
         <Outlet />
       </main>
 
-      <a className={`wa-float ${isHome || location.pathname.startsWith('/estimator') || location.pathname.startsWith('/akun') ? 'wa-float-hidden' : ''}`} href="https://wa.me/6281210008899" target="_blank" rel="noreferrer" aria-label="Hubungi kami via WhatsApp">
+      <a className={`wa-float ${isHome || location.pathname.startsWith('/estimator') || location.pathname.startsWith('/akun') ? 'wa-float-hidden' : ''}`} href="https://wa.me/6282147228343" target="_blank" rel="noreferrer" aria-label="Hubungi kami via WhatsApp">
         <WhatsApp size={24} />
         <span>Chat kami</span>
       </a>
@@ -110,9 +110,9 @@ export default function PublicLayout() {
               <Logo variant="light" />
               <p>SBA adalah integrated construction partner untuk material bangunan, prefabrikasi, dan jasa konstruksi—termasuk pengadaan dan renovasi proyek sekolah melalui SIPLAH—dengan standar mutu, transparansi biaya, dan ketepatan waktu.</p>
               <div className="footer-social">
-                <a href="https://wa.me/6281210008899" target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsApp size={18} /></a>
-                <a href="mailto:sales@sumberberkatabadi.co.id" aria-label="Email"><Mail size={18} /></a>
-                <a href="tel:+622150008899" aria-label="Telepon"><Phone size={18} /></a>
+                <a href="https://wa.me/6282147228343" target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsApp size={18} /></a>
+                <a href="mailto:cv.sumba.bali2018@gmail.com" aria-label="Email"><Mail size={18} /></a>
+                <a href="tel:+6282147228343" aria-label="Telepon"><Phone size={18} /></a>
               </div>
             </div>
             <div className="footer-col">
@@ -131,16 +131,16 @@ export default function PublicLayout() {
             </div>
             <div className="footer-col footer-contact">
               <h4>Kantor Pusat</h4>
-              <p><MapPin size={17} /> Gedung SBA, Jl. Jend. Sudirman Kav. 52-53, Jakarta Selatan 12190</p>
-              <a href="tel:+622150008899"><Phone size={17} /> +62 21 5000 8899</a>
-              <a href="mailto:sales@sumberberkatabadi.co.id"><Mail size={17} /> sales@sumberberkatabadi.co.id</a>
+              <p><MapPin size={17} /> Jl. Surya Bhuana IC Gg.II No.2, Kerobokan Kaja, Kuta Utara Badung</p>
+              <a href="tel:+6282147228343"><Phone size={17} /> 082147228343</a>
+              <a href="mailto:cv.sumba.bali2018@gmail.com"><Mail size={17} /> cv.sumba.bali2018@gmail.com</a>
               <p><ClockIcon /> Senin–Jumat, 08.30–17.30 WIB</p>
             </div>
           </div>
           <div className="footer-bottom">
             <span>© {new Date().getFullYear()} CV Sumber Berkat Abadi. Seluruh hak cipta dilindungi.</span>
             <div>
-              <span>Jakarta · Surabaya · Bandung</span>
+              <span>Bali</span>
             </div>
           </div>
         </div>
