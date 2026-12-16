@@ -174,7 +174,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .logo { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .logo-img { height: 50px; width: auto; max-width: 240px; object-fit: contain; display: block; background: transparent; }
 .logo-light .logo-img { height: 50px; max-width: 235px; background: transparent; filter: brightness(1.55) saturate(1.1) drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
-.admin-sidebar .logo-img { height: 54px; max-width: 245px; background: transparent; filter: brightness(1.55) saturate(1.1) drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
+.admin-sidebar .logo-img { height: 42px; width: auto; max-width: 100%; background: transparent; filter: brightness(1.55) saturate(1.1) drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
 .logo-compact .logo-img { height: 36px; }
 .logo-mark { display: inline-flex; }
 .logo-type { display: flex; flex-direction: column; line-height: 1; }
@@ -733,7 +733,8 @@ a.contact-line:hover strong { color: var(--orange-dark); }
 .avatar-lg { width: 52px; height: 52px; font-size: 15px; border-radius: 13px; }
 .admin-shell { min-height: 100vh; background: #f4f7fb; }
 .admin-sidebar { position: fixed; inset: 0 auto 0 0; width: 258px; background: var(--navy-950); color: #94a3b8; display: flex; flex-direction: column; padding: 22px 16px 16px; z-index: 1100; }
-.admin-sidebar-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 20px; }
+.admin-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 20px; }
+.admin-sidebar-head .logo { min-width: 0; max-width: 100%; }
 .admin-sidebar-close { display: none; background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .12); color: #fff; }
 .admin-workspace { margin: 0 4px 20px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 9px; background: rgba(255, 255, 255, .03); }
 .admin-workspace span { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: .12em; color: #64748b; }
