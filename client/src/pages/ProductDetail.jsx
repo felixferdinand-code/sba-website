@@ -6,6 +6,7 @@ import { ArrowRight, Cart, CheckCircle, ChevronRight, Minus, Plus, Ruler, Shield
 import { api } from '../lib/api'
 import { useFetch } from '../lib/hooks'
 import { CATEGORY_LABEL, idr } from '../lib/format'
+import { computeCustomization } from '../lib/customization'
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -18,9 +19,14 @@ export default function ProductDetail() {
   const { show } = useToast()
   const { data, loading, error, reload } = useFetch(() => api(`/public/products/${slug}`), [slug])
   const [qty, setQty] = useState(1)
+  const [customInput, setCustomInput] = useState({})
 
   useEffect(() => {
-    if (data?.product) setQty(Math.max(1, data.product.min_order))
+    if (data?.product) {
+      setQty(Math.max(1, data.product.min_order))
+      const cfg = data.product.custom_config
+      setCustomInput(cfg?.enabled ? { ...cfg.defaults } : {})
+    }
   }, [data])
 
   if (loading) return <PageLoader label="Memuat detail produk…" />
@@ -34,16 +40,26 @@ export default function ProductDetail() {
   }
 
   const { product, related } = data
-  const total = product.price * qty
   const min = Math.max(1, product.min_order)
   const bom = product.bom || []
   const bomTotal = bom.reduce((sum, item) => sum + (Number(item.qty) || 0) * (Number(item.unitPrice) || 0), 0)
   const productPrice = Number(product.product_price) || (product.category === 'jasa' ? 0 : product.price)
   const servicePrice = Number(product.service_price) || (product.category === 'jasa' ? product.price : 0)
+  const customConfig = product.custom_config?.enabled ? product.custom_config : null
+  const customCalc = customConfig ? computeCustomization(customConfig, customInput) : null
+  const customInvalid = !!customCalc?.errors?.length
+  const displayProductPrice = customConfig && !customInvalid ? customCalc.total : productPrice
+  const effectiveUnitPrice = customConfig && !customInvalid ? customCalc.total + servicePrice : product.price
+  const total = effectiveUnitPrice * qty
 
   const changeQty = (delta) => setQty((q) => Math.max(min, q + delta))
+  const setCustom = (key, value) => setCustomInput((c) => ({ ...c, [key]: value }))
   const addToCart = (goToEstimator = false) => {
-    addItem(product, qty)
+    if (customInvalid) {
+      show(customCalc.errors[0], 'error')
+      return
+    }
+    addItem(product, qty, customConfig && customCalc ? { ...customCalc } : null)
     show(`${product.name} (${qty} ${product.unit}) ditambahkan ke estimasi.`)
     if (goToEstimator) navigate('/estimator')
   }
@@ -70,11 +86,110 @@ export default function ProductDetail() {
               {user ? (
                 <>
                   <div className="product-detail-price">
-                    <strong>{idr(productPrice)}</strong>
+                    <strong>{idr(displayProductPrice)}</strong>
                     <span>/ {product.unit} (produk)</span>
                   </div>
                   {servicePrice > 0 && <p className="min-order">Harga jasa {idr(servicePrice)} / {product.unit} · minimum {product.min_order} {product.unit}</p>}
-                  {servicePrice === 0 && <p className="min-order">Minimum pemesanan {product.min_order} {product.unit}</p>}
+                  {servicePrice === 0 && <p className="min-order">Minimum pemesanan {product.min_order} {product.unit}{customConfig ? ' · harga mengikuti konfigurasi kustom' : ''}</p>}
+
+                  {customConfig && customCalc && (
+                    <div className="customizer">
+                      <div className="customizer-head">
+                        <h3>{customConfig.title || 'Kustomisasi produk'}</h3>
+                        <p>{customConfig.subtitle}</p>
+                      </div>
+
+                      <div className="customizer-dims">
+                        {['length', 'width'].map((dim) => {
+                          const meta = customConfig.dimensions?.[dim] || {}
+                          return (
+                            <label className="field" key={dim}>
+                              <span>{meta.label || dim} ({meta.unit || 'm'})</span>
+                              <input
+                                type="number"
+                                min={meta.min}
+                                max={meta.max}
+                                step={meta.step || 0.1}
+                                value={customInput[dim] ?? ''}
+                                onChange={(e) => setCustom(dim, e.target.value)}
+                              />
+                            </label>
+                          )
+                        })}
+                        <div className="customizer-fixed">
+                          <span>{customConfig.dimensions?.heightLabel || 'Tinggi (T)'}</span>
+                          <strong>{customCalc.height} m</strong>
+                          <small>tinggi tetap</small>
+                        </div>
+                      </div>
+
+                      {Object.entries(customConfig.options || {}).map(([key, option]) => (
+                        <div className="customizer-options" key={key}>
+                          <span className="customizer-label">{option.label}</span>
+                          <div className={`customizer-choice-grid ${option.choices.length > 4 ? 'is-many' : ''}`}>
+                            {option.choices.map((choice) => {
+                              const active = (customInput[key] ?? customConfig.defaults?.[key]) === choice.id
+                              return (
+                                <button
+                                  type="button"
+                                  key={choice.id}
+                                  className={`customizer-choice ${active ? 'is-active' : ''}`}
+                                  onClick={() => setCustom(key, choice.id)}
+                                >
+                                  <strong>{choice.label}</strong>
+                                  {choice.note && <small>{choice.note}</small>}
+                                  <b>
+                                    {choice.flatPrice > 0
+                                      ? `+${idr(choice.flatPrice)}`
+                                      : choice.pricePerM2 > 0
+                                        ? `+${idr(choice.pricePerM2)} / m²`
+                                        : 'Termasuk'}
+                                  </b>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ))}
+
+                      {customInvalid ? (
+                        <div className="alert-error">{customCalc.errors.join(' ')}</div>
+                      ) : (
+                        <div className="customizer-breakdown">
+                          <div className="customizer-row"><span>Luas bangunan (P × L)</span><b>{customCalc.length} × {customCalc.width} = {customCalc.area.toLocaleString('id-ID')} m²</b></div>
+                          <div className="customizer-row">
+                            <span>Harga dasar</span>
+                            <b>{idr(customCalc.basePrice)}</b>
+                          </div>
+                          <div className="customizer-formula">{customConfig.pricing?.baseFormula}</div>
+                          {customCalc.addCharges.map((a) => (
+                            <div className="customizer-row" key={a.key}>
+                              <span>
+                                Add charge {a.label}
+                                {a.flatPrice > 0
+                                  ? ' (flat per unit)'
+                                  : ` (${customCalc.area.toLocaleString('id-ID')} m² × ${idr(a.pricePerM2)}/m²)`}
+                              </span>
+                              <b>+{idr(a.addCharge)}</b>
+                            </div>
+                          ))}
+                          {customCalc.addCharges.length === 0 && (
+                            <div className="customizer-row is-muted"><span>Add charge opsi kustom</span><b>Rp 0</b></div>
+                          )}
+                          <div className="customizer-total">
+                            <span>Total harga kustomisasi / {product.unit}</span>
+                            <strong>{idr(customCalc.total)}</strong>
+                          </div>
+                        </div>
+                      )}
+
+                      {customConfig.notes?.length > 0 && (
+                        <ul className="customizer-notes">
+                          {customConfig.notes.map((note, i) => <li key={i}>{note}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                   <div className="qty-block">
                     <span className="field-label">Jumlah ({product.unit})</span>
@@ -87,8 +202,8 @@ export default function ProductDetail() {
                   </div>
 
                   <div className="detail-actions">
-                    <button className="btn btn-primary btn-lg" onClick={() => addToCart(false)}><Cart size={18} /> Tambah ke Estimator</button>
-                    <button className="btn btn-outline btn-lg" onClick={() => addToCart(true)}>Buat penawaran <ArrowRight size={17} /></button>
+                    <button className="btn btn-primary btn-lg" onClick={() => addToCart(false)} disabled={customInvalid}><Cart size={18} /> Tambah ke Estimator</button>
+                    <button className="btn btn-outline btn-lg" onClick={() => addToCart(true)} disabled={customInvalid}>Buat penawaran <ArrowRight size={17} /></button>
                   </div>
                 </>
               ) : (

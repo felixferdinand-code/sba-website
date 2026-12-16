@@ -116,6 +116,12 @@ export default function QuotationView({ scope = 'account' }) {
                       {item.category === 'jasa' && Number(item.product_price) > 0 && (
                         <span className="quote-item-sku">Produk {idr(item.product_price)} · Jasa {idr(item.service_price)} / {item.unit}</span>
                       )}
+                      {item.customization && (() => {
+                        try {
+                          const c = typeof item.customization === 'string' ? JSON.parse(item.customization) : item.customization
+                          return c?.summary ? <span className="quote-item-sku">Kustomisasi: {c.summary}</span> : null
+                        } catch { return null }
+                      })()}
                     </td>
                     <td className="num">{Number(item.qty).toLocaleString('id-ID')}</td>
                     <td className="num">{idr(item.price)}</td>

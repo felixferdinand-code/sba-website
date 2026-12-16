@@ -30,7 +30,7 @@ export default function ProductCard({ product }) {
         <p className="product-desc">{product.short_desc}</p>
         <div className="product-foot">
           <div className="product-catalog-meta">
-            <span>Satuan: {product.unit}</span>
+            <span>Satuan: {product.unit}{product.customizable ? ' · Dapat dikustomisasi' : ''}</span>
             <small>Detail harga &amp; estimasi tersedia di Estimator RAB setelah login.</small>
           </div>
           <button className="icon-btn icon-btn-orange" onClick={add} aria-label={`Tambah ${product.name} ke estimasi`} title="Tambah ke Estimator RAB">

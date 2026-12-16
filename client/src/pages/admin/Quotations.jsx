@@ -167,7 +167,16 @@ export default function AdminQuotations() {
               <tbody>
                 {detail.items.map((i) => (
                   <tr key={i.id}>
-                    <td><strong>{i.name}</strong><span className="cell-sub">{i.sku} · /{i.unit}</span></td>
+                    <td>
+                      <strong>{i.name}</strong>
+                      <span className="cell-sub">{i.sku} · /{i.unit}</span>
+                      {i.customization && (() => {
+                        try {
+                          const c = typeof i.customization === 'string' ? JSON.parse(i.customization) : i.customization
+                          return c?.summary ? <span className="cell-sub">Kustom: {c.summary}</span> : null
+                        } catch { return null }
+                      })()}
+                    </td>
                     <td className="num">{i.qty}</td>
                     <td className="num">{idr(i.price)}</td>
                     <td className="num">{idr(i.line_total)}</td>

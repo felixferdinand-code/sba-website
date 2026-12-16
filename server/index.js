@@ -13,6 +13,7 @@ import {
 } from './validators.js'
 import { streamQuotationPdf } from './pdf.js'
 import { analyzePropertyImage, normalizePrices, TAX_RATE } from './ai.js'
+import { calcCustomization } from './customization.js'
 import { ensureAllProjectMilestones, ensureProjectMilestones, ensureQuotationMilestones, ensureAllQuotationMilestones, MILESTONE_STATUSES } from './milestones.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -84,14 +85,26 @@ async function addFollowup(leadId, type, note, createdBy) {
   await db.prepare("UPDATE leads SET updated_at = datetime('now') WHERE id = ?").run(leadId)
 }
 
+function parseJsonObject(value) {
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value || '{}') : value
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
 function mapProduct(p) {
   if (!p) return null
   const { productPrice, servicePrice, totalPrice } = normalizePrices(p)
+  const customConfig = parseJsonObject(p.custom_config)
   return {
     ...p,
     price: totalPrice,
     product_price: productPrice,
     service_price: servicePrice,
+    custom_config: customConfig,
+    customizable: !!customConfig.enabled,
     specs: parseJsonArray(p.specs, []),
     bom: parseJsonArray(p.bom, []),
     featured: !!p.featured,
@@ -107,7 +120,8 @@ function mapProject(p) {
 async function getQuoteById(id) {
   const quote = await db.prepare('SELECT * FROM quotations WHERE id = ?').get(id)
   if (!quote) return null
-  quote.items = await db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
+  quote.items = (await db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id))
+    .map((it) => ({ ...it, customization: it.customization ? parseJsonObject(it.customization) : null }))
   const lead = quote.lead_id ? await db.prepare('SELECT id, code, name, status FROM leads WHERE id = ?').get(quote.lead_id) : null
   quote.lead = lead || null
   try { quote.ai_analysis = quote.ai_analysis ? JSON.parse(quote.ai_analysis) : null } catch { quote.ai_analysis = null }
@@ -424,7 +438,14 @@ app.post('/api/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15, key: 
     if (!product) throw new HttpError(422, `Produk #${productId} tidak tersedia.`)
     if (qty < product.min_order) throw new HttpError(422, `Jumlah minimum untuk ${product.name} adalah ${product.min_order} ${product.unit}.`)
     const prices = normalizePrices(product)
-    products.push({ product, qty, productPrice: prices.productPrice, servicePrice: prices.servicePrice })
+    const customConfig = parseJsonObject(product.custom_config)
+    let productPrice = prices.productPrice
+    let customization = null
+    if (customConfig.enabled) {
+      customization = calcCustomization(customConfig, raw.customization && typeof raw.customization === 'object' ? raw.customization : {})
+      productPrice = customization.total
+    }
+    products.push({ product, qty, productPrice, servicePrice: prices.servicePrice, customization })
   }
 
   const defaultProductSubtotal = Math.round(products.reduce((s, it) => s + it.productPrice * it.qty, 0))
@@ -488,24 +509,22 @@ app.post('/api/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15, key: 
       }
     })
   }
-  const rows = products.map(({ product, qty, productPrice, servicePrice }) => {
-    const p = normalizePrices(product)
-    return {
-      product, qty, productPrice: p.productPrice, servicePrice: p.servicePrice,
-      productTotal: Math.round(p.productPrice * qty),
-      serviceTotal: Math.round(p.servicePrice * qty),
-    }
-  })
+  const rows = products.map(({ product, qty, productPrice, servicePrice, customization }) => ({
+    product, qty, productPrice, servicePrice, customization,
+    productTotal: Math.round(productPrice * qty),
+    serviceTotal: Math.round(servicePrice * qty),
+  }))
   allocate(rows, 'productTotal', defaultProductSubtotal, productSubtotal)
   allocate(rows, 'serviceTotal', defaultServiceSubtotal, serviceSubtotal)
   for (const it of rows) it.lineTotal = it.productTotal + it.serviceTotal
 
   const insItem = db.prepare(`INSERT INTO quotation_items
-    (quotation_id, product_id, name, sku, category, unit, price, product_price, service_price, qty, product_total, service_total, line_total)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    (quotation_id, product_id, name, sku, category, unit, price, product_price, service_price, qty, product_total, service_total, customization, line_total)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   for (const it of rows) {
     await insItem.run(quoteId, it.product.id, it.product.name, it.product.sku, it.product.category, it.product.unit,
-      it.productPrice + it.servicePrice, it.productPrice, it.servicePrice, it.qty, it.productTotal, it.serviceTotal, it.lineTotal)
+      it.productPrice + it.servicePrice, it.productPrice, it.servicePrice, it.qty, it.productTotal, it.serviceTotal,
+      it.customization ? JSON.stringify(it.customization) : '', it.lineTotal)
   }
   const adjustmentNote = (productSubtotal !== defaultProductSubtotal || serviceSubtotal !== defaultServiceSubtotal)
     ? ` Penyesuaian harga: produk ${defaultProductSubtotal.toLocaleString('id-ID')} → ${productSubtotal.toLocaleString('id-ID')}, jasa ${defaultServiceSubtotal.toLocaleString('id-ID')} → ${serviceSubtotal.toLocaleString('id-ID')}.`
@@ -845,11 +864,12 @@ admin.post('/products', async (req, res) => {
   const p = validateProduct(req.body || {})
   if (await db.prepare('SELECT 1 FROM products WHERE sku = ?').get(p.sku)) throw new HttpError(409, 'SKU sudah digunakan.')
   if (await db.prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) throw new HttpError(409, 'Slug sudah digunakan.')
+  const customConfig = req.body?.customConfig && typeof req.body.customConfig === 'object' ? JSON.stringify(req.body.customConfig) : '{}'
   const result = await db.prepare(`INSERT INTO products
-    (slug, sku, name, category, subcategory, short_desc, description, price, product_price, service_price, unit, min_order, specs, bom, image_url, featured, active)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    (slug, sku, name, category, subcategory, short_desc, description, price, product_price, service_price, unit, min_order, specs, bom, custom_config, image_url, featured, active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.productPrice, p.servicePrice, p.unit,
-    p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), p.imageUrl, p.featured, p.active
+    p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), customConfig, p.imageUrl, p.featured, p.active
   )
   ok(res, { product: mapProduct(await db.prepare('SELECT * FROM products WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
 })
@@ -861,12 +881,13 @@ admin.put('/products/:id', async (req, res) => {
   if (body.slug === undefined) body.slug = existing.slug
   const p = validateProduct(body)
   if (req.body?.bom === undefined) p.bom = parseJsonArray(existing.bom, [])
+  const customConfig = req.body?.customConfig && typeof req.body.customConfig === 'object' ? JSON.stringify(req.body.customConfig) : existing.custom_config
   if (await db.prepare('SELECT 1 FROM products WHERE sku = ? AND id != ?').get(p.sku, existing.id)) throw new HttpError(409, 'SKU sudah digunakan produk lain.')
   if (await db.prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, existing.id)) throw new HttpError(409, 'Slug sudah digunakan produk lain.')
   await db.prepare(`UPDATE products SET slug=?, sku=?, name=?, category=?, subcategory=?, short_desc=?, description=?,
-    price=?, product_price=?, service_price=?, unit=?, min_order=?, specs=?, bom=?, image_url=?, featured=?, active=?, updated_at=datetime('now') WHERE id=?`).run(
+    price=?, product_price=?, service_price=?, unit=?, min_order=?, specs=?, bom=?, custom_config=?, image_url=?, featured=?, active=?, updated_at=datetime('now') WHERE id=?`).run(
     p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.productPrice, p.servicePrice, p.unit,
-    p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), p.imageUrl, p.featured, p.active, existing.id
+    p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), customConfig || '{}', p.imageUrl, p.featured, p.active, existing.id
   )
   ok(res, { product: mapProduct(await db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id)) })
 })

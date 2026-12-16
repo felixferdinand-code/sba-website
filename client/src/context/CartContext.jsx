@@ -22,7 +22,7 @@ function load() {
       .filter((i) => i && Number(i.productId) > 0 && Number(i.qty) > 0)
       .map((i) => {
         const split = splitPrice(i)
-        return { ...i, product_price: split.productPrice, service_price: split.servicePrice, price: split.totalPrice }
+        return { ...i, product_price: split.productPrice, service_price: split.servicePrice, price: split.totalPrice, customization: i.customization || null }
       })
   } catch {
     return []
@@ -36,15 +36,22 @@ export function CartProvider({ children }) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)) } catch { /* ignore quota */ }
   }, [items])
 
-  const addItem = useCallback((product, qty) => {
+  const addItem = useCallback((product, qty, customization = null) => {
     const min = Math.max(1, Number(product.min_order) || 1)
     const quantity = Math.max(min, Number(qty) || min)
-    const split = splitPrice(product)
+    let split = splitPrice(product)
+    if (customization && Number(customization.total) >= 0) {
+      const servicePrice = split.servicePrice
+      const productPrice = Math.max(0, Number(customization.total) || 0)
+      split = { productPrice, servicePrice, totalPrice: productPrice + servicePrice }
+    }
+    const customValue = customization ? { ...customization } : null
     setItems((list) => {
       const existing = list.find((i) => i.productId === product.id)
       if (existing) {
         return list.map((i) => i.productId === product.id ? {
           ...i, qty: quantity, price: split.totalPrice, product_price: split.productPrice, service_price: split.servicePrice,
+          customization: customValue,
         } : i)
       }
       return [...list, {
@@ -60,6 +67,7 @@ export function CartProvider({ children }) {
         category: product.category,
         image_url: product.image_url,
         qty: quantity,
+        customization: customValue,
       }]
     })
   }, [])
@@ -83,6 +91,7 @@ export function CartProvider({ children }) {
           category: i.category,
           image_url: i.image_url,
           qty: Math.max(min, Number(i.qty) || min),
+          customization: i.customization || null,
         }
       })
     setItems(normalized)

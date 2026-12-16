@@ -1,5 +1,6 @@
 import { db, pool } from './db.js'
 import { hashPassword } from './security.js'
+import { CUSTOM_CONFIGS } from './customization.js'
 
 const IMG = {
   hero: 'https://images.unsplash.com/photo-1541888946425-d81bb19240f5?auto=format&fit=crop&w=1600&q=80',
@@ -180,7 +181,26 @@ const products = [
     short_desc: 'Kabin prefab 12 m² dengan kamar mandi lengkap, siap huni.',
     description: 'Apple Cabin adalah kabin prefabrikasi berdesain rounded dengan panel kayu aksen dan jendela kaca lebar. Ukuran default 2,5 × 4,8 × 2,5 m dengan luas 12 m², terdiri dari area kamar 3,7 m dan kamar mandi 1,2 m. Sudah termasuk kamar mandi lengkap (shower, toilet, sink, water heater, exhaust fan), finishing interior-eksterior, lampu, saklar, pintu, jendela, serta instalasi listrik dan plumbing. Struktur menggunakan ACP, galvanized steel, insulasi, galvalume light steel, dan cement board; tahan rayap serta dirancang untuk iklim tropis.',
     specs: [['Ukuran', '2,5 × 4,8 × 2,5 m'], ['Luas', '12 m²'], ['Layout', 'Kamar 3,7 m + KM 1,2 m'], ['Struktur', 'ACP, galvanized steel, insulasi'], ['Lantai', 'Vinyl flooring + cement board'], ['Included', 'Kamar mandi lengkap + water heater'], ['Opsi', 'Rockwool +Rp65.000/m² · Vinyl +Rp100.000/m²']],
+    custom_config: CUSTOM_CONFIGS['PRF-RSH-36'],
     image_url: IMG.appleCabin, featured: 1,
+  },
+  {
+    sku: 'PRF-GBL-36', slug: 'gable-cube-cabin', name: 'Gable Cube Cabin',
+    category: 'prefabrikasi', subcategory: 'Kabin Prefab', price: 144000000, unit: 'unit', min_order: 1,
+    short_desc: 'Kabin prefab beratap pelana (gable) tinggi 3,1 m dengan kamar mandi lengkap, siap huni.',
+    description: 'Gable Cube Cabin adalah kabin prefabrikasi beratap pelana (gable) dengan tinggi 3,1 m. Ukuran default 2,5 × 4,8 × 3,1 m dengan luas 12 m², terdiri dari area kamar 3,6 m dan kamar mandi 1,2 m. Sudah termasuk kamar mandi lengkap (shower, toilet, sink, water heater, exhaust fan), finishing interior-eksterior, lampu, saklar, pintu, jendela, serta instalasi listrik dan plumbing. Material dinding ACP, galvanized steel, insulasi, galvalume light steel, cement board; atap metal roofing, styrofoam insulation, galvalume light steel, cement board, galvanized steel, ACP; lantai vinyl flooring, cement board, galvanized steel, ACP. Tahan rayap, insulasi termal dan suara, dirancang untuk iklim tropis, warna eksterior dapat dipersonalisasi.',
+    specs: [['Ukuran', '2,5 × 4,8 × 3,1 m'], ['Luas', '12 m²'], ['Layout', 'Kamar 3,6 m + KM 1,2 m'], ['Struktur', 'ACP, galvanized steel, insulasi'], ['Atap', 'Metal roofing + insulasi styrofoam'], ['Lantai', 'Vinyl flooring + cement board'], ['Included', 'Kamar mandi lengkap + water heater'], ['Opsi', 'Rockwool +Rp65.000/m² · Vinyl +Rp100.000/m²']],
+    custom_config: CUSTOM_CONFIGS['PRF-GBL-36'],
+    image_url: IMG.appleCabin, featured: 1,
+  },
+  {
+    sku: 'PRF-BAR-09', slug: 'bare-cabin', name: 'Bare Cabin',
+    category: 'prefabrikasi', subcategory: 'Kabin Prefab', price: 89000000, unit: 'unit', min_order: 1,
+    short_desc: 'Kabin dasar tanpa kamar mandi dengan add-on pantry, toilet, atau bathroom terpisah.',
+    description: 'Bare Cabin adalah kabin dasar tanpa kamar mandi yang dapat ditambah add-on terpisah sesuai kebutuhan. Ukuran default 2,5 × 3,7 × 2,5 m dengan luas 9,2 m². Sudah termasuk finishing interior dan eksterior, lampu, saklar, pintu, jendela, serta instalasi listrik. Material dinding ACP, galvanized steel, insulasi, galvalume light steel, cement board; atap metal roofing, styrofoam insulation, galvalume light steel, cement board, galvanized steel, ACP; lantai vinyl flooring, cement board, galvanized steel, ACP. Tahan rayap, insulasi termal dan suara, dirancang untuk iklim tropis, warna eksterior dapat dipersonalisasi. Add-on tersedia: Pantry Rp19.000.000, Toilet Rp38.000.000, atau Bathroom Rp53.000.000 (toilet dan bathroom saling menggantikan).',
+    specs: [['Ukuran', '2,5 × 3,7 × 2,5 m'], ['Luas', '9,2 m²'], ['Struktur', 'ACP, galvanized steel, insulasi'], ['Atap', 'Metal roofing + insulasi styrofoam'], ['Lantai', 'Vinyl flooring + cement board'], ['Included', 'Finishing, lampu, saklar, pintu, jendela, instalasi listrik'], ['Add-on', 'Pantry Rp19 jt · Toilet Rp38 jt · Bathroom Rp53 jt']],
+    custom_config: CUSTOM_CONFIGS['PRF-BAR-09'],
+    image_url: IMG.appleCabinExterior, featured: 0,
   },
   {
     sku: 'PRF-GDG-500', slug: 'gudang-prefab-bentang-24m', name: 'Gudang Prefab Bentang 24 m',
@@ -196,6 +216,7 @@ const products = [
     short_desc: 'Booth meeting akustik plug & play untuk sekitar 4 orang.',
     description: 'Meeting Pod adalah booth meeting akustik plug & play untuk sekitar 4 orang. Ukuran default 1,6 × 2,3 × 2,2 m dengan luas 3,68 m². Dinding akustik double drywall dengan insulasi rockwool dan foam, plywood, laminate, serta panel peredam suara interior; redaman kebisingan 20–25 dB. Dilengkapi LED lighting, stop kontak 220 V dengan outlet USB, ventilasi senyap, meja kerja ergonomis, dan level adjuster. Tersedia 10 pilihan warna.',
     specs: [['Ukuran', '1,6 × 2,3 × 2,2 m'], ['Luas', '3,68 m²'], ['Kapasitas', '4 orang'], ['Ventilasi', '3 kipas senyap, 360 m³/jam'], ['Redaman', '20–25 dB'], ['Kelistrikan', 'LED + stop kontak 220 V + USB'], ['Warna', '10 pilihan']],
+    custom_config: CUSTOM_CONFIGS['PRF-MSK-20'],
     image_url: IMG.meetingPod, featured: 1,
   },
   {
@@ -220,6 +241,7 @@ const products = [
     short_desc: 'Pod sanitasi prefab dengan shower, toilet, wastafel, dan skat kaca.',
     description: 'Bathroom Pod adalah pod sanitary prefab berbahan rangka galvanis dengan shower dan toilet. Ukuran default 2,063 × 1,247 × 2,57 m (luas 2,57 m²). Material utama: rangka galvanis steel, atap spandek, dan insulasi styrofoam. Finishing panel cement board, cat eksterior, ACP indoor, ceramic flooring, skat bathroom aluminium + kaca, sanitary shower + toilet, serta exhaust fan.',
     specs: [['Ukuran', '2,063 × 1,247 × 2,57 m'], ['Luas', '2,57 m²'], ['Sanitary', 'Shower + toilet'], ['Skat', 'Aluminium + kaca'], ['Material', 'Rangka galvanis, atap spandek, styrofoam'], ['Finishing', 'Cement board, cat, ACP, ceramic']],
+    custom_config: CUSTOM_CONFIGS['PRF-TOI-06'],
     image_url: IMG.bathroomPod, featured: 1,
   },
   {
@@ -228,6 +250,7 @@ const products = [
     short_desc: 'Pod toilet prefab kompak tanpa shower, siap pasang di lokasi.',
     description: 'Toilet Pod adalah pod sanitary prefab berbahan rangka galvanis dengan toilet tanpa shower. Ukuran default 1,655 × 1,247 × 2,57 m (luas 2,06 m²). Material utama: rangka galvanis steel, atap spandek, dan insulasi styrofoam. Finishing panel cement board, cat eksterior, ACP indoor, ceramic flooring, sanitary toilet, dan exhaust fan.',
     specs: [['Ukuran', '1,655 × 1,247 × 2,57 m'], ['Luas', '2,06 m²'], ['Sanitary', 'Toilet'], ['Skat', 'Tidak ada'], ['Material', 'Rangka galvanis, atap spandek, styrofoam'], ['Finishing', 'Cement board, cat, ACP, ceramic']],
+    custom_config: CUSTOM_CONFIGS['PRF-TOI-01'],
     image_url: IMG.toiletPod, featured: 0,
   },
   {
@@ -236,6 +259,7 @@ const products = [
     short_desc: 'Pod tidur kapsul 2,4 m² dengan kasur 3 segmen dan storage.',
     description: 'Sleeping Pod adalah pod tidur berbentuk kapsul dengan penutup atas yang terbuka ke atas (didukung gas strut), kasur tiga segmen, dan laci penyimpanan di bawah kasur. Ukuran default 2,0 × 1,2 × 1,0 m dengan luas 2,4 m². Material multiplex, HMR, busa, dan HPL dengan lining interior empuk. Dilengkapi exhaust fan dan stop kontak.',
     specs: [['Ukuran', '2,0 × 1,2 × 1,0 m'], ['Luas', '2,4 m²'], ['Fitur', 'Penutup gas strut + kasur 3 segmen'], ['Storage', 'Laci bawah kasur'], ['Material', 'Multiplex, HMR, busa, HPL'], ['Included', 'Exhaust fan + stop kontak']],
+    custom_config: CUSTOM_CONFIGS['PRF-SLP-01'],
     image_url: IMG.sleepingPod, featured: 1,
   },
 
@@ -389,10 +413,29 @@ export async function seedIfEmpty() {
     const rows = products.map((p) => [
       p.sku, p.slug, p.name, p.category, p.subcategory, p.short_desc, p.description,
       p.price, p.category === 'jasa' ? 0 : p.price, p.category === 'jasa' ? p.price : 0,
-      p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []), p.image_url, p.featured,
+      p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []),
+      JSON.stringify(p.custom_config || {}), p.image_url, p.featured,
     ])
-    const q = buildInsert('products', ['sku', 'slug', 'name', 'category', 'subcategory', 'short_desc', 'description', 'price', 'product_price', 'service_price', 'unit', 'min_order', 'specs', 'bom', 'image_url', 'featured'], rows)
+    const q = buildInsert('products', ['sku', 'slug', 'name', 'category', 'subcategory', 'short_desc', 'description', 'price', 'product_price', 'service_price', 'unit', 'min_order', 'specs', 'bom', 'custom_config', 'image_url', 'featured'], rows)
     await pool.query(q.text, q.values)
+  } else {
+    // Sinkronkan konfigurasi kustomisasi seluruh produk prefabrikasi katalog.
+    for (const [sku, cfg] of Object.entries(CUSTOM_CONFIGS)) {
+      await db.prepare('UPDATE products SET custom_config = ? WHERE sku = ?').run(JSON.stringify(cfg), sku)
+    }
+    // Tambahkan produk katalog baru yang belum ada di database berjalan.
+    for (const p of products) {
+      const exists = await db.prepare('SELECT 1 FROM products WHERE sku = ?').get(p.sku)
+      if (exists) continue
+      await db.prepare(`INSERT INTO products
+        (sku, slug, name, category, subcategory, short_desc, description, price, product_price, service_price, unit, min_order, specs, bom, custom_config, image_url, featured)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        p.sku, p.slug, p.name, p.category, p.subcategory, p.short_desc, p.description, p.price,
+        p.category === 'jasa' ? 0 : p.price, p.category === 'jasa' ? p.price : 0,
+        p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []),
+        JSON.stringify(p.custom_config || {}), p.image_url, p.featured ? 1 : 0
+      )
+    }
   }
 
   const projectCount = (await db.prepare('SELECT COUNT(*)::int AS n FROM projects').get()).n

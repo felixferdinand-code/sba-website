@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS products (
   min_order INTEGER NOT NULL DEFAULT 1,
   specs TEXT NOT NULL DEFAULT '[]',
   bom TEXT NOT NULL DEFAULT '[]',
+  custom_config TEXT NOT NULL DEFAULT '{}',
   image_url TEXT NOT NULL DEFAULT '',
   featured INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
@@ -192,6 +193,7 @@ CREATE TABLE IF NOT EXISTS quotation_items (
   qty DOUBLE PRECISION NOT NULL,
   product_total DOUBLE PRECISION NOT NULL DEFAULT 0,
   service_total DOUBLE PRECISION NOT NULL DEFAULT 0,
+  customization TEXT NOT NULL DEFAULT '',
   line_total DOUBLE PRECISION NOT NULL
 );
 
@@ -238,6 +240,7 @@ CREATE TABLE IF NOT EXISTS quotation_milestones (
 -- Migrasi aman untuk database yang sudah berjalan
 ALTER TABLE products ADD COLUMN IF NOT EXISTS product_price DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS service_price DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS custom_config TEXT NOT NULL DEFAULT '{}';
 UPDATE products SET service_price = price, product_price = 0
   WHERE category = 'jasa' AND product_price = 0 AND service_price = 0 AND price > 0;
 UPDATE products SET product_price = price, service_price = 0
@@ -248,6 +251,7 @@ ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS product_price DOUBLE PRECIS
 ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS service_price DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS product_total DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS service_total DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS customization TEXT NOT NULL DEFAULT '';
 
 UPDATE quotation_items qi
   SET category = COALESCE((SELECT p.category FROM products p WHERE p.id = qi.product_id), qi.category)

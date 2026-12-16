@@ -15,6 +15,16 @@ function dateId(value) {
   return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
 }
 
+function customizationText(item) {
+  if (!item.customization) return ''
+  try {
+    const c = typeof item.customization === 'string' ? JSON.parse(item.customization) : item.customization
+    return c?.summary ? `Kustomisasi: ${c.summary}` : ''
+  } catch {
+    return ''
+  }
+}
+
 export function streamQuotationPdf(res, quote, items) {
   const doc = new PDFDocument({ size: 'A4', margin: 48, info: { Title: `Quotation ${quote.number}` } })
   res.setHeader('Content-Type', 'application/pdf')
@@ -82,9 +92,18 @@ export function streamQuotationPdf(res, quote, items) {
     doc.fillColor(NAVY).font('Helvetica-Bold').text(item.name, left, y, { width: 260 })
     const nameHeight = doc.heightOfString(item.name, { width: 260 })
     const kind = item.category === 'jasa' ? 'Jasa' : 'Produk'
+    const metaText = `${item.sku} • ${kind} • ${item.unit}`
     doc.fillColor(GRAY).font('Helvetica').fontSize(8)
-      .text(`${item.sku} • ${kind} • ${item.unit}`, left, y + nameHeight + 2, { width: 260 })
-    const h = Math.max(nameHeight + 16, 26)
+      .text(metaText, left, y + nameHeight + 2, { width: 260 })
+    const metaHeight = doc.heightOfString(metaText, { width: 260 })
+    const customText = customizationText(item)
+    let customHeight = 0
+    if (customText) {
+      doc.fillColor(ORANGE).font('Helvetica-Oblique').fontSize(7.5)
+        .text(customText, left, y + nameHeight + 4 + metaHeight, { width: 260 })
+      customHeight = doc.heightOfString(customText, { width: 260 }) + 2
+    }
+    const h = Math.max(nameHeight + 16 + metaHeight + customHeight, 26)
     doc.fillColor(NAVY).font('Helvetica').fontSize(9)
       .text(String(item.qty), 330, y, { width: 45, align: 'right' })
       .text(idr(item.price), 385, y, { width: 75, align: 'right' })

@@ -255,7 +255,7 @@ export default function Estimator() {
         method: 'POST',
         body: {
           ...form,
-          items: items.map((i) => ({ productId: i.productId, qty: i.qty })),
+          items: items.map((i) => ({ productId: i.productId, qty: i.qty, customization: i.customization || undefined })),
           customProductTotal: customProduct === null ? undefined : Math.round(customProduct),
           customServiceTotal: customService === null ? undefined : Math.round(customService),
           aiAnalysis: aiApplied || null,
@@ -482,6 +482,11 @@ export default function Estimator() {
                             <span>
                               Produk {idr(unitProduct)} · Jasa {idr(unitService)} / {item.unit} · min. {item.minOrder}
                             </span>
+                            {item.customization?.summary && (
+                              <span className="cart-row-custom">
+                                Kustom: {item.customization.summary}
+                              </span>
+                            )}
                           </div>
                           <div className="cart-row-qty">
                             <button onClick={() => updateQty(item.productId, item.qty - 1)} disabled={item.qty <= item.minOrder} aria-label="Kurangi"><Minus size={14} /></button>
@@ -660,15 +665,22 @@ export default function Estimator() {
                 <img src={p.image_url} alt="" onError={(e) => { e.currentTarget.src = '/placeholder.svg' }} />
                 <div className="picker-info">
                   <strong>{p.name}</strong>
-                  <span>{CATEGORY_LABEL[p.category]} · Produk {idr(p.product_price)} · Jasa {idr(p.service_price)} / {p.unit} · min. {p.min_order}</span>
+                  <span>{CATEGORY_LABEL[p.category]} · Produk {idr(p.product_price)} · Jasa {idr(p.service_price)} / {p.unit} · min. {p.min_order}{p.customizable ? ' · Bisa dikustomisasi' : ''}</span>
                 </div>
-                <button className={`btn btn-sm ${inCart ? 'btn-outline' : 'btn-primary'}`} onClick={() => {
-                  addItem(p, p.min_order)
-                  show(inCart ? `${p.name} diperbarui di estimasi.` : `${p.name} ditambahkan.`)
-                  setPickerOpen(false)
-                }}>
-                  {inCart ? 'Perbarui' : <><Plus size={15} /> Tambah</>}
-                </button>
+                <div className="picker-actions">
+                  {p.customizable && (
+                    <button className="btn btn-outline btn-sm" onClick={() => { setPickerOpen(false); navigate(`/katalog/${p.slug}`) }}>
+                      Kustomisasi
+                    </button>
+                  )}
+                  <button className={`btn btn-sm ${inCart ? 'btn-outline' : 'btn-primary'}`} onClick={() => {
+                    addItem(p, p.min_order)
+                    show(inCart ? `${p.name} diperbarui di estimasi.` : `${p.name} ditambahkan.`)
+                    setPickerOpen(false)
+                  }}>
+                    {inCart ? 'Perbarui' : <><Plus size={15} /> Tambah</>}
+                  </button>
+                </div>
               </div>
             )
           })}
