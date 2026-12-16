@@ -49,7 +49,7 @@ export default function Login() {
           <Logo variant="light" />
           <div>
             <span className="eyebrow eyebrow-light">Akun & CRM</span>
-            <h1>Kelola RAB,<br />pantau penawaran,<br />dan CRM dalam satu tempat.</h1>
+            <h1>Kelola RAB,<br />pantau penawaran.</h1>
             <ul className="login-points">
               <li><CheckCircle size={17} /> Leads dan riwayat follow-up terpusat</li>
               <li><CheckCircle size={17} /> Katalog & harga selalu sinkron</li>
