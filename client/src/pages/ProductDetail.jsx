@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
+import ProductCustomizer from '../components/ProductCustomizer'
 import { ErrorState, PageLoader } from '../components/States'
 import { ArrowRight, Cart, CheckCircle, ChevronRight, Minus, Plus, Ruler, Shield, Truck } from '../components/Icons'
 import { api } from '../lib/api'
@@ -53,7 +54,6 @@ export default function ProductDetail() {
   const total = effectiveUnitPrice * qty
 
   const changeQty = (delta) => setQty((q) => Math.max(min, q + delta))
-  const setCustom = (key, value) => setCustomInput((c) => ({ ...c, [key]: value }))
   const addToCart = (goToEstimator = false) => {
     if (customInvalid) {
       show(customCalc.errors[0], 'error')
@@ -92,103 +92,8 @@ export default function ProductDetail() {
                   {servicePrice > 0 && <p className="min-order">Harga jasa {idr(servicePrice)} / {product.unit} · minimum {product.min_order} {product.unit}</p>}
                   {servicePrice === 0 && <p className="min-order">Minimum pemesanan {product.min_order} {product.unit}{customConfig ? ' · harga mengikuti konfigurasi kustom' : ''}</p>}
 
-                  {customConfig && customCalc && (
-                    <div className="customizer">
-                      <div className="customizer-head">
-                        <h3>{customConfig.title || 'Kustomisasi produk'}</h3>
-                        <p>{customConfig.subtitle}</p>
-                      </div>
-
-                      <div className="customizer-dims">
-                        {['length', 'width'].map((dim) => {
-                          const meta = customConfig.dimensions?.[dim] || {}
-                          return (
-                            <label className="field" key={dim}>
-                              <span>{meta.label || dim} ({meta.unit || 'm'})</span>
-                              <input
-                                type="number"
-                                min={meta.min}
-                                max={meta.max}
-                                step={meta.step || 0.1}
-                                value={customInput[dim] ?? ''}
-                                onChange={(e) => setCustom(dim, e.target.value)}
-                              />
-                            </label>
-                          )
-                        })}
-                        <div className="customizer-fixed">
-                          <span>{customConfig.dimensions?.heightLabel || 'Tinggi (T)'}</span>
-                          <strong>{customCalc.height} m</strong>
-                          <small>tinggi tetap</small>
-                        </div>
-                      </div>
-
-                      {Object.entries(customConfig.options || {}).map(([key, option]) => (
-                        <div className="customizer-options" key={key}>
-                          <span className="customizer-label">{option.label}</span>
-                          <div className={`customizer-choice-grid ${option.choices.length > 4 ? 'is-many' : ''}`}>
-                            {option.choices.map((choice) => {
-                              const active = (customInput[key] ?? customConfig.defaults?.[key]) === choice.id
-                              return (
-                                <button
-                                  type="button"
-                                  key={choice.id}
-                                  className={`customizer-choice ${active ? 'is-active' : ''}`}
-                                  onClick={() => setCustom(key, choice.id)}
-                                >
-                                  <strong>{choice.label}</strong>
-                                  {choice.note && <small>{choice.note}</small>}
-                                  <b>
-                                    {choice.flatPrice > 0
-                                      ? `+${idr(choice.flatPrice)}`
-                                      : choice.pricePerM2 > 0
-                                        ? `+${idr(choice.pricePerM2)} / m²`
-                                        : 'Termasuk'}
-                                  </b>
-                                </button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ))}
-
-                      {customInvalid ? (
-                        <div className="alert-error">{customCalc.errors.join(' ')}</div>
-                      ) : (
-                        <div className="customizer-breakdown">
-                          <div className="customizer-row"><span>Luas bangunan (P × L)</span><b>{customCalc.length} × {customCalc.width} = {customCalc.area.toLocaleString('id-ID')} m²</b></div>
-                          <div className="customizer-row">
-                            <span>Harga dasar</span>
-                            <b>{idr(customCalc.basePrice)}</b>
-                          </div>
-                          <div className="customizer-formula">{customConfig.pricing?.baseFormula}</div>
-                          {customCalc.addCharges.map((a) => (
-                            <div className="customizer-row" key={a.key}>
-                              <span>
-                                Add charge {a.label}
-                                {a.flatPrice > 0
-                                  ? ' (flat per unit)'
-                                  : ` (${customCalc.area.toLocaleString('id-ID')} m² × ${idr(a.pricePerM2)}/m²)`}
-                              </span>
-                              <b>+{idr(a.addCharge)}</b>
-                            </div>
-                          ))}
-                          {customCalc.addCharges.length === 0 && (
-                            <div className="customizer-row is-muted"><span>Add charge opsi kustom</span><b>Rp 0</b></div>
-                          )}
-                          <div className="customizer-total">
-                            <span>Total harga kustomisasi / {product.unit}</span>
-                            <strong>{idr(customCalc.total)}</strong>
-                          </div>
-                        </div>
-                      )}
-
-                      {customConfig.notes?.length > 0 && (
-                        <ul className="customizer-notes">
-                          {customConfig.notes.map((note, i) => <li key={i}>{note}</li>)}
-                        </ul>
-                      )}
-                    </div>
+                  {customConfig && (
+                    <ProductCustomizer config={customConfig} value={customInput} onChange={setCustomInput} />
                   )}
 
                   <div className="qty-block">

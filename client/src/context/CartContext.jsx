@@ -22,7 +22,10 @@ function load() {
       .filter((i) => i && Number(i.productId) > 0 && Number(i.qty) > 0)
       .map((i) => {
         const split = splitPrice(i)
-        return { ...i, product_price: split.productPrice, service_price: split.servicePrice, price: split.totalPrice, customization: i.customization || null }
+        return {
+          ...i, product_price: split.productPrice, service_price: split.servicePrice, price: split.totalPrice,
+          customization: i.customization || null, customizable: !!i.customizable, custom_config: i.custom_config || null,
+        }
       })
   } catch {
     return []
@@ -48,10 +51,14 @@ export function CartProvider({ children }) {
     const customValue = customization ? { ...customization } : null
     setItems((list) => {
       const existing = list.find((i) => i.productId === product.id)
+      const extra = {
+        customizable: !!(product.customizable || product.custom_config?.enabled),
+        custom_config: product.custom_config || null,
+      }
       if (existing) {
         return list.map((i) => i.productId === product.id ? {
           ...i, qty: quantity, price: split.totalPrice, product_price: split.productPrice, service_price: split.servicePrice,
-          customization: customValue,
+          customization: customValue, ...extra,
         } : i)
       }
       return [...list, {
@@ -68,6 +75,7 @@ export function CartProvider({ children }) {
         image_url: product.image_url,
         qty: quantity,
         customization: customValue,
+        ...extra,
       }]
     })
   }, [])
@@ -92,6 +100,8 @@ export function CartProvider({ children }) {
           image_url: i.image_url,
           qty: Math.max(min, Number(i.qty) || min),
           customization: i.customization || null,
+          customizable: !!i.customizable,
+          custom_config: i.custom_config || null,
         }
       })
     setItems(normalized)

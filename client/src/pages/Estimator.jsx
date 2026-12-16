@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import Modal from '../components/Modal'
+import ProductCustomizer from '../components/ProductCustomizer'
 import { ErrorState, Spinner } from '../components/States'
 import {
   Alert, ArrowRight, Box, CheckCircle, FileText, Minus, Plus, Search, Shield, Sparkle, Trash,
@@ -9,6 +10,7 @@ import {
 import { api } from '../lib/api'
 import { useFetch } from '../lib/hooks'
 import { idr, CATEGORY_LABEL } from '../lib/format'
+import { computeCustomization } from '../lib/customization'
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -106,6 +108,10 @@ export default function Estimator() {
   const [aiResult, setAiResult] = useState(null)
   const [aiApplied, setAiApplied] = useState(null)
 
+  const [customizerProduct, setCustomizerProduct] = useState(null)
+  const [customizerItem, setCustomizerItem] = useState(null)
+  const [customizerDraft, setCustomizerDraft] = useState({})
+
   const products = useFetch(() => api('/public/products'), [])
 
   useEffect(() => {
@@ -147,6 +153,56 @@ export default function Estimator() {
       return p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.subcategory.toLowerCase().includes(q)
     })
   }, [products.data, pickerSearch, pickerCat])
+
+  const productById = useMemo(() => {
+    const map = new Map()
+    for (const p of products.data?.items || []) map.set(p.id, p)
+    return map
+  }, [products.data])
+
+  const openCustomizer = (product, existingItem = null) => {
+    const cfg = product.custom_config
+    if (!cfg?.enabled) return
+    const c = existingItem?.customization
+    let initial
+    if (c && typeof c === 'object') {
+      initial = { length: c.length, width: c.width }
+      for (const [key, selected] of Object.entries(c.selected || {})) {
+        initial[key] = selected?.id === 'text' ? selected.label : selected?.id
+      }
+      for (const [key, opt] of Object.entries(cfg.options || {})) {
+        if (initial[key] === undefined) initial[key] = opt.type === 'text' ? (cfg.defaults?.[key] ?? opt.defaultText ?? '') : (cfg.defaults?.[key] || opt.choices?.[0]?.id)
+      }
+    } else {
+      initial = { ...(cfg.defaults || {}) }
+    }
+    setCustomizerProduct(product)
+    setCustomizerItem(existingItem)
+    setCustomizerDraft(initial)
+  }
+
+  const closeCustomizer = () => {
+    setCustomizerProduct(null)
+    setCustomizerItem(null)
+    setCustomizerDraft({})
+  }
+
+  const saveCustomizer = () => {
+    if (!customizerProduct?.custom_config?.enabled) return
+    const config = customizerProduct.custom_config
+    const calc = computeCustomization(config, customizerDraft)
+    if (calc?.errors?.length) {
+      show(calc.errors[0], 'error')
+      return
+    }
+    const qty = customizerItem ? customizerItem.qty : Math.max(1, Number(customizerProduct.min_order) || 1)
+    addItem(customizerProduct, qty, { ...calc })
+    setCustomProduct(null)
+    setCustomService(null)
+    const name = customizerProduct.name
+    closeCustomizer()
+    show(`Kustomisasi ${name} disimpan ke RAB.`)
+  }
 
   const handleImageChange = async (e) => {
     const file = e.target.files?.[0]
@@ -474,6 +530,9 @@ export default function Estimator() {
                     {items.map((item) => {
                       const unitProduct = Number(item.product_price) || 0
                       const unitService = Number(item.service_price) || 0
+                      const catalogProduct = productById.get(item.productId)
+                      const itemCustomConfig = item.custom_config?.enabled ? item.custom_config : catalogProduct?.custom_config
+                      const canCustomize = !!itemCustomConfig?.enabled
                       return (
                         <div className="cart-row" key={item.productId}>
                           <img src={item.image_url} alt="" onError={(e) => { e.currentTarget.src = '/placeholder.svg' }} />
@@ -486,6 +545,23 @@ export default function Estimator() {
                               <span className="cart-row-custom">
                                 Kustom: {item.customization.summary}
                               </span>
+                            )}
+                            {canCustomize && (
+                              <button
+                                type="button"
+                                className="cart-custom-edit"
+                                onClick={() => openCustomizer(
+                                  catalogProduct || {
+                                    id: item.productId, name: item.name, sku: item.sku, unit: item.unit, slug: item.slug,
+                                    category: item.category, image_url: item.image_url, min_order: item.minOrder,
+                                    price: item.price, product_price: item.product_price, service_price: item.service_price,
+                                    custom_config: itemCustomConfig,
+                                  },
+                                  item,
+                                )}
+                              >
+                                Ubah Kustomisasi
+                              </button>
                             )}
                           </div>
                           <div className="cart-row-qty">
@@ -669,7 +745,7 @@ export default function Estimator() {
                 </div>
                 <div className="picker-actions">
                   {p.customizable && (
-                    <button className="btn btn-outline btn-sm" onClick={() => { setPickerOpen(false); navigate(`/katalog/${p.slug}`) }}>
+                    <button className="btn btn-outline btn-sm" onClick={() => { setPickerOpen(false); openCustomizer(p) }}>
                       Kustomisasi
                     </button>
                   )}
@@ -686,6 +762,31 @@ export default function Estimator() {
           })}
         </div>
         <p className="picker-note">Harga item mengikuti katalog saat quotation dibuat. Anda dapat mengubah kuantitas dan menyesuaikan harga produk/jasa di halaman estimasi.</p>
+      </Modal>
+
+      <Modal
+        open={!!customizerProduct}
+        onClose={closeCustomizer}
+        title={customizerItem ? `Ubah Kustomisasi ${customizerProduct?.name || ''}` : `Kustomisasi ${customizerProduct?.name || ''}`}
+        subtitle="Ubah Base Material, Finishing Material, Warna, dan Additional langsung di RAB. Perubahan harga dihitung otomatis."
+        size="lg"
+        footer={(
+          <>
+            <button type="button" className="btn btn-ghost" onClick={closeCustomizer}>Batal</button>
+            <button type="button" className="btn btn-primary" onClick={saveCustomizer}>
+              {customizerItem ? 'Simpan Perubahan ke RAB' : 'Tambahkan ke RAB'}
+            </button>
+          </>
+        )}
+      >
+        {customizerProduct?.custom_config?.enabled && (
+          <ProductCustomizer
+            config={customizerProduct.custom_config}
+            value={customizerDraft}
+            onChange={setCustomizerDraft}
+            showHeader={false}
+          />
+        )}
       </Modal>
     </>
   )

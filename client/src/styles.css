@@ -1855,3 +1855,23 @@ a.contact-line:hover strong { color: var(--orange-dark); }
 @media (max-width: 640px) {
   .customizer-choice-grid.is-many { grid-template-columns: 1fr 1fr; }
 }
+
+.customizer-materials { display: flex; flex-direction: column; gap: 6px; }
+.customizer-material-list { display: flex; flex-direction: column; gap: 5px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 11px; margin: 0; }
+.customizer-material-list > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; font-size: 10px; line-height: 1.45; }
+.customizer-material-list dt { color: var(--muted); font-weight: 600; }
+.customizer-material-list dd { margin: 0; color: var(--text); }
+@media (max-width: 640px) {
+  .customizer-material-list > div { grid-template-columns: 1fr; gap: 1px; }
+}
+
+.customizer-group { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.customizer-group-title { font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--orange-dark); }
+.customizer-material-group { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+.customizer-text-option { display: flex; flex-direction: column; gap: 4px; }
+.customizer-text-option input { padding: 8px 10px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.customizer-text-option small { font-size: 9.5px; color: var(--muted); line-height: 1.4; }
+
+.cart-custom-edit { display: flex; width: fit-content; margin-top: 6px; border: 1px solid var(--line); background: #fff; color: var(--navy); font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 6px; transition: .15s; }
+.cart-custom-edit:hover { border-color: var(--orange); color: var(--orange-dark); }
+.modal .customizer { margin: 0; border: 0; padding: 0; background: transparent; }

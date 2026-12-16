@@ -35,6 +35,13 @@ export function computeCustomization(config, input = {}) {
   const selected = {}
   const addCharges = []
   for (const [key, option] of Object.entries(config.options || {})) {
+    if (option.type === 'text') {
+      const maxLength = num(option.maxLength, 120)
+      const rawValue = input[key] ?? defaults[key] ?? option.defaultText ?? ''
+      const label = String(rawValue).trim().slice(0, maxLength) || option.defaultText || 'Standar'
+      selected[key] = { id: 'text', label, pricePerM2: 0, flatPrice: 0, addCharge: 0 }
+      continue
+    }
     const fallbackId = defaults[key] || option.choices?.[0]?.id
     const id = input[key] ?? fallbackId
     const choice = findChoice(option, id) || option.choices?.[0]
