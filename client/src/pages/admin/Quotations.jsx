@@ -114,7 +114,7 @@ export default function AdminQuotations() {
                     <td>
                       <div className="row-actions">
                         <a className="icon-btn" href={adminPdfUrl(q.id)} title="Unduh PDF" onClick={(e) => e.stopPropagation()}><Download size={16} /></a>
-                        <Link to={`/quotation/${q.token}`} target="_blank" className="icon-btn" title="Buka halaman publik" onClick={(e) => e.stopPropagation()}><External size={16} /></Link>
+                        <Link to={`/admin/quotations/${q.id}`} className="icon-btn" title="Buka dokumen quotation" onClick={(e) => e.stopPropagation()}><External size={16} /></Link>
                       </div>
                     </td>
                   </tr>
@@ -134,7 +134,7 @@ export default function AdminQuotations() {
         footer={detail ? (
           <>
             <a className="btn btn-outline" href={adminPdfUrl(detail.id)}><Download size={16} /> Unduh PDF</a>
-            <Link to={`/quotation/${detail.token}`} target="_blank" className="btn btn-primary">Buka halaman publik <External size={16} /></Link>
+            <Link to={`/admin/quotations/${detail.id}`} className="btn btn-primary">Buka dokumen quotation <External size={16} /></Link>
           </>
         ) : null}
       >
@@ -178,6 +178,8 @@ export default function AdminQuotations() {
 
             <div className="quote-detail-totals">
               <div><span>Subtotal</span><b>{idr(detail.subtotal)}</b></div>
+              <div><span>Subtotal produk</span><b>{idr(detail.product_subtotal || 0)}</b></div>
+              <div><span>Subtotal jasa</span><b>{idr(detail.service_subtotal || 0)}</b></div>
               {detail.discount > 0 && <div><span>Diskon ({detail.discount_percent}%)</span><b>-{idr(detail.discount)}</b></div>}
               {detail.tax_amount > 0 && <div><span>PPN ({detail.tax_rate}%)</span><b>{idr(detail.tax_amount)}</b></div>}
               <div><span>Ongkos kirim</span><b>Dihitung terpisah</b></div>

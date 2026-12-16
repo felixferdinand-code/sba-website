@@ -81,8 +81,9 @@ export function streamQuotationPdf(res, quote, items) {
     const rowTop = y
     doc.fillColor(NAVY).font('Helvetica-Bold').text(item.name, left, y, { width: 260 })
     const nameHeight = doc.heightOfString(item.name, { width: 260 })
+    const kind = item.category === 'jasa' ? 'Jasa' : 'Produk'
     doc.fillColor(GRAY).font('Helvetica').fontSize(8)
-      .text(`${item.sku} • ${item.unit}`, left, y + nameHeight + 2, { width: 260 })
+      .text(`${item.sku} • ${kind} • ${item.unit}`, left, y + nameHeight + 2, { width: 260 })
     const h = Math.max(nameHeight + 16, 26)
     doc.fillColor(NAVY).font('Helvetica').fontSize(9)
       .text(String(item.qty), 330, y, { width: 45, align: 'right' })
@@ -103,6 +104,10 @@ export function streamQuotationPdf(res, quote, items) {
     y += bold ? 22 : 17
   }
   line('Subtotal', idr(quote.subtotal))
+  if (Number(quote.product_subtotal) > 0 || Number(quote.service_subtotal) > 0) {
+    line('  Subtotal produk', idr(quote.product_subtotal ?? 0))
+    line('  Subtotal jasa', idr(quote.service_subtotal ?? 0))
+  }
   if (quote.discount > 0) line(`Diskon (${quote.discount_percent ?? 0}%)`, '-' + idr(quote.discount), false, '#DC2626')
   if (quote.tax_amount > 0) line(`PPN (${quote.tax_rate}%)`, idr(quote.tax_amount))
   line('Ongkos kirim', 'Dihitung terpisah')

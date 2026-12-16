@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { initials } from '../../lib/format'
 import {
-  Box, Close, Dashboard, External, FileText, Folder, Logout, Menu, Users,
+  Box, Chart, Close, Dashboard, External, FileText, Folder, Logout, Menu, Target, Users,
 } from '../../components/Icons'
 
 const NAV = [
@@ -14,14 +14,18 @@ const NAV = [
   { to: '/admin/quotations', label: 'Quotation', icon: <FileText size={19} /> },
   { to: '/admin/produk', label: 'Produk & Jasa', icon: <Box size={19} /> },
   { to: '/admin/portofolio', label: 'Portofolio', icon: <Folder size={19} /> },
+  { to: '/admin/progress', label: 'Progress', icon: <Target size={19} /> },
+  { to: '/admin/laporan', label: 'Laporan', icon: <Chart size={19} /> },
 ]
 
 const TITLES = {
   '/admin': ['Ringkasan Dashboard', 'Pantau performa pipeline dan aktivitas terbaru.'],
   '/admin/leads': ['Leads & CRM', 'Kelola calon pelanggan, status, dan riwayat follow-up.'],
   '/admin/quotations': ['Quotation', 'Pantau penawaran yang dibuat dari estimator maupun manual.'],
-  '/admin/produk': ['Produk & Jasa', 'Kelola katalog, harga, dan ketersediaan produk.'],
+  '/admin/produk': ['Produk & Jasa', 'Kelola katalog, harga produk, harga jasa, dan ketersediaan.'],
   '/admin/portofolio': ['Portofolio', 'Kelola dokumentasi proyek yang tampil di website.'],
+  '/admin/progress': ['Progress Pekerjaan', 'Pantau milestone, status, dan persentase penyelesaian proyek.'],
+  '/admin/laporan': ['Laporan', 'Laporan produk terjual dari transaksi aktual dan rincian pipeline.'],
 }
 
 export default function AdminLayout() {

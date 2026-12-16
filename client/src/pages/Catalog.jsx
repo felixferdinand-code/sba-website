@@ -15,14 +15,6 @@ const CATEGORIES = [
   { value: 'jasa', label: 'Jasa Konstruksi' },
 ]
 
-const PRICE_RANGES = [
-  { value: '', label: 'Semua harga' },
-  { value: '0-500000', label: 'Di bawah Rp 500 rb' },
-  { value: '500000-5000000', label: 'Rp 500 rb – Rp 5 jt' },
-  { value: '5000000-100000000', label: 'Rp 5 jt – Rp 100 jt' },
-  { value: '100000000-', label: 'Di atas Rp 100 jt' },
-]
-
 export default function Catalog() {
   const [params, setParams] = useSearchParams()
   const category = params.get('category') || ''
@@ -30,7 +22,6 @@ export default function Catalog() {
   const debouncedSearch = useDebounced(search)
   const [subcategory, setSubcategory] = useState('')
   const [sort, setSort] = useState('featured')
-  const [price, setPrice] = useState('')
 
   useEffect(() => {
     const current = params.get('q') || ''
@@ -45,18 +36,14 @@ export default function Catalog() {
 
   useEffect(() => { setSubcategory('') }, [category])
 
-  const [min, max] = price ? price.split('-') : ['', '']
-
   const { data, loading, error, reload } = useFetch(() => {
     const q = new URLSearchParams()
     if (debouncedSearch) q.set('search', debouncedSearch)
     if (category) q.set('category', category)
     if (subcategory) q.set('subcategory', subcategory)
     if (sort) q.set('sort', sort)
-    if (min) q.set('min', min)
-    if (max) q.set('max', max)
     return api(`/public/products?${q.toString()}`)
-  }, [debouncedSearch, category, subcategory, sort, price])
+  }, [debouncedSearch, category, subcategory, sort])
 
   const subcategories = useMemo(() => {
     if (!data?.subcategories) return []
@@ -74,18 +61,17 @@ export default function Catalog() {
     setSearch('')
     setSubcategory('')
     setSort('featured')
-    setPrice('')
     setParams({})
   }
 
-  const hasFilters = search || category || subcategory || price || sort !== 'featured'
+  const hasFilters = search || category || subcategory || sort !== 'featured'
 
   return (
     <>
       <PageHeader
         eyebrow="Katalog"
         title="Material, prefabrikasi, dan jasa dalam satu katalog."
-        description="Telusuri spesifikasi dan harga yang dapat langsung dimasukkan ke estimasi RAB Anda."
+        description="Telusuri spesifikasi produk dan jasa untuk kemudian dimasukkan ke estimasi RAB Anda."
         crumbs={[{ label: 'Katalog' }]}
       >
         <div className="catalog-search">
@@ -130,16 +116,9 @@ export default function Catalog() {
                 </select>
               </label>
               <label className="select-field compact">
-                <select value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Filter rentang harga">
-                  {PRICE_RANGES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                </select>
-              </label>
-              <label className="select-field compact">
                 <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Urutkan produk">
                   <option value="featured">Unggulan</option>
                   <option value="newest">Terbaru</option>
-                  <option value="price_asc">Harga terendah</option>
-                  <option value="price_desc">Harga tertinggi</option>
                   <option value="name">Nama A–Z</option>
                 </select>
               </label>

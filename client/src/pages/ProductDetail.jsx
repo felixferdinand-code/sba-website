@@ -7,12 +7,14 @@ import { api } from '../lib/api'
 import { useFetch } from '../lib/hooks'
 import { CATEGORY_LABEL, idr } from '../lib/format'
 import { useCart } from '../context/CartContext'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 
 export default function ProductDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
   const { addItem } = useCart()
+  const { user } = useAuth()
   const { show } = useToast()
   const { data, loading, error, reload } = useFetch(() => api(`/public/products/${slug}`), [slug])
   const [qty, setQty] = useState(1)
@@ -36,6 +38,8 @@ export default function ProductDetail() {
   const min = Math.max(1, product.min_order)
   const bom = product.bom || []
   const bomTotal = bom.reduce((sum, item) => sum + (Number(item.qty) || 0) * (Number(item.unitPrice) || 0), 0)
+  const productPrice = Number(product.product_price) || (product.category === 'jasa' ? 0 : product.price)
+  const servicePrice = Number(product.service_price) || (product.category === 'jasa' ? product.price : 0)
 
   const changeQty = (delta) => setQty((q) => Math.max(min, q + delta))
   const addToCart = (goToEstimator = false) => {
@@ -63,26 +67,39 @@ export default function ProductDetail() {
               <span className="product-sub">{product.subcategory} · SKU {product.sku}</span>
               <h1>{product.name}</h1>
               <p className="product-detail-short">{product.short_desc}</p>
-              <div className="product-detail-price">
-                <strong>{idr(product.price)}</strong>
-                <span>/ {product.unit}</span>
-              </div>
-              <p className="min-order">Minimum pemesanan {product.min_order} {product.unit}</p>
+              {user ? (
+                <>
+                  <div className="product-detail-price">
+                    <strong>{idr(productPrice)}</strong>
+                    <span>/ {product.unit} (produk)</span>
+                  </div>
+                  {servicePrice > 0 && <p className="min-order">Harga jasa {idr(servicePrice)} / {product.unit} · minimum {product.min_order} {product.unit}</p>}
+                  {servicePrice === 0 && <p className="min-order">Minimum pemesanan {product.min_order} {product.unit}</p>}
 
-              <div className="qty-block">
-                <span className="field-label">Jumlah ({product.unit})</span>
-                <div className="qty-control">
-                  <button onClick={() => changeQty(-1)} disabled={qty <= min} aria-label="Kurangi jumlah"><Minus size={16} /></button>
-                  <input type="number" min={min} value={qty} onChange={(e) => setQty(Math.max(min, Number(e.target.value) || min))} aria-label="Jumlah" />
-                  <button onClick={() => changeQty(1)} aria-label="Tambah jumlah"><Plus size={16} /></button>
+                  <div className="qty-block">
+                    <span className="field-label">Jumlah ({product.unit})</span>
+                    <div className="qty-control">
+                      <button onClick={() => changeQty(-1)} disabled={qty <= min} aria-label="Kurangi jumlah"><Minus size={16} /></button>
+                      <input type="number" min={min} value={qty} onChange={(e) => setQty(Math.max(min, Number(e.target.value) || min))} aria-label="Jumlah" />
+                      <button onClick={() => changeQty(1)} aria-label="Tambah jumlah"><Plus size={16} /></button>
+                    </div>
+                    <div className="qty-total">Subtotal estimasi: <strong>{idr(total)}</strong></div>
+                  </div>
+
+                  <div className="detail-actions">
+                    <button className="btn btn-primary btn-lg" onClick={() => addToCart(false)}><Cart size={18} /> Tambah ke Estimator</button>
+                    <button className="btn btn-outline btn-lg" onClick={() => addToCart(true)}>Buat penawaran <ArrowRight size={17} /></button>
+                  </div>
+                </>
+              ) : (
+                <div className="detail-login-cta">
+                  <p>Informasi harga dan minimum order tersedia di Estimator RAB. Masuk atau daftar terlebih dahulu untuk menghitung estimasi.</p>
+                  <div className="detail-actions">
+                    <Link to="/login" state={{ from: `/katalog/${product.slug}` }} className="btn btn-primary btn-lg">Masuk untuk melihat estimasi <ArrowRight size={17} /></Link>
+                    <Link to="/katalog" className="btn btn-outline btn-lg">Kembali ke katalog</Link>
+                  </div>
                 </div>
-                <div className="qty-total">Subtotal estimasi: <strong>{idr(total)}</strong></div>
-              </div>
-
-              <div className="detail-actions">
-                <button className="btn btn-primary btn-lg" onClick={() => addToCart(false)}><Cart size={18} /> Tambah ke Estimator</button>
-                <button className="btn btn-outline btn-lg" onClick={() => addToCart(true)}>Buat penawaran <ArrowRight size={17} /></button>
-              </div>
+              )}
 
               <div className="detail-trust">
                 <span><Shield size={18} /> Produk bersertifikat</span>
@@ -100,13 +117,15 @@ export default function ProductDetail() {
             <div className="product-description">
               <h2>Deskripsi produk</h2>
               <p>{product.description}</p>
-              <div className="note-box">
-                <CheckCircle size={18} />
-                <div>
-                  <strong>Harga dan ketersediaan</strong>
-                  <p>Harga yang ditampilkan merupakan harga katalog saat ini. Nilai final pada quotation mengikuti harga saat transaksi dibuat dan tersimpan sebagai snapshot permanen.</p>
+              {user && (
+                <div className="note-box">
+                  <CheckCircle size={18} />
+                  <div>
+                    <strong>Harga produk dan jasa</strong>
+                    <p>Harga produk dan harga jasa dihitung terpisah per satuan. Nilai final pada quotation mengikuti harga saat transaksi dibuat dan tersimpan sebagai snapshot permanen.</p>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
             <div className="spec-card">
               <h2>Spesifikasi</h2>
@@ -120,7 +139,7 @@ export default function ProductDetail() {
             </div>
           </div>
 
-          {bom.length > 0 && (
+          {user && bom.length > 0 && (
             <div className="bom-block" data-reveal>
               <div className="bom-head">
                 <div>

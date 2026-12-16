@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import StatusBadge from '../components/StatusBadge'
 import { ErrorState, PageLoader } from '../components/States'
-import { ArrowRight, ArrowUpRight, FileText, LogOut, Plus, Shield } from '../components/Icons'
+import { ArrowRight, ArrowUpRight, Calendar, FileText, LogOut, Plus, Shield, Target } from '../components/Icons'
 import { api } from '../lib/api'
 import { dateId, idr } from '../lib/format'
 import { useFetch } from '../lib/hooks'
@@ -13,9 +14,16 @@ export default function UserDashboard() {
   const { show } = useToast()
   const navigate = useNavigate()
   const { data, loading, error, reload } = useFetch(() => api('/account/quotations'), [])
+  const progress = useFetch(() => api('/account/progress'), [])
+  const [progressProjectId, setProgressProjectId] = useState(null)
   const items = data?.items || []
   const totalValue = items.reduce((sum, item) => sum + (Number(item.total) || 0), 0)
   const firstName = (user?.name || 'Pelanggan').split(' ')[0]
+  const orders = progress.data?.orders || []
+  const selectedProject = orders.find((p) => p.id === progressProjectId)
+    || orders.find((p) => p.status === 'In Progress' || p.status === 'Delayed')
+    || orders[0] || null
+  const progressSummary = progress.data?.summary
 
   const handleLogout = async () => {
     await logout()
@@ -58,6 +66,100 @@ export default function UserDashboard() {
             </div>
           </div>
 
+          <div className="panel account-panel account-progress-panel">
+            <div className="panel-head">
+              <div>
+                <h2><Target size={18} /> Progress pekerjaan pesanan Anda</h2>
+                <p>Hanya menampilkan progress dari layanan/produk yang Anda pesan dan telah dikonfirmasi (quotation Accepted).</p>
+              </div>
+              {progressSummary && (
+                <span className="account-progress-badge">
+                  Rata-rata progress <b>{progressSummary.avgProgress}%</b>
+                </span>
+              )}
+            </div>
+
+            {progress.error ? (
+              <ErrorState message={progress.error} onRetry={progress.reload} />
+            ) : progress.loading ? (
+              <PageLoader label="Memuat progress pekerjaan…" />
+            ) : orders.length === 0 ? (
+              <div className="account-empty">
+                <span className="state-icon"><Target size={26} /></span>
+                <h3>Belum ada pesanan yang sedang berjalan</h3>
+                <p>Progress pekerjaan hanya tersedia untuk layanan/produk yang Anda pesan setelah quotation disetujui. Hubungi tim SBA atau buat quotation melalui Estimator RAB.</p>
+                <Link to="/estimator" className="btn btn-primary btn-sm"><Plus size={15} /> Buat RAB baru</Link>
+              </div>
+            ) : (
+              <div className="account-progress-layout">
+                <div className="account-progress-list">
+                  {orders.map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className={`account-progress-project ${selectedProject?.id === p.id ? 'is-active' : ''}`}
+                      onClick={() => setProgressProjectId(p.id)}
+                    >
+                      <div className="account-progress-project-head">
+                        <div>
+                          <strong>{p.title}</strong>
+                          <span>{p.number} · {dateId(p.created_at)}</span>
+                        </div>
+                        <b>{p.progress}%</b>
+                      </div>
+                      <div className="account-progress-bar"><i style={{ width: `${p.progress}%` }} /></div>
+                      <div className="account-progress-project-foot">
+                        <StatusBadge status={p.status} dot={false} />
+                        <small>{p.milestoneCount} tahapan</small>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {selectedProject && (
+                  <div className="account-progress-detail">
+                    <div className="account-progress-detail-head">
+                      <div>
+                        <span className="account-progress-cat">{selectedProject.number} · {selectedProject.location || 'Lokasi belum diisi'}</span>
+                        <h3>{selectedProject.title}</h3>
+                      </div>
+                      <StatusBadge status={selectedProject.status} />
+                    </div>
+                    <div className="account-progress-overall">
+                      <div className="account-progress-overall-label">
+                        <span>Progress keseluruhan</span>
+                        <strong>{selectedProject.progress}%</strong>
+                      </div>
+                      <div className="account-progress-bar account-progress-bar-lg"><i style={{ width: `${selectedProject.progress}%` }} /></div>
+                    </div>
+                    <div className="account-milestone-list">
+                      {selectedProject.milestones.map((m) => (
+                        <div className={`account-milestone ${m.status === 'Delayed' ? 'is-delayed' : ''}`} key={m.id}>
+                          <span className="account-milestone-seq">{m.seq}</span>
+                          <div className="account-milestone-main">
+                            <div className="account-milestone-head">
+                              <strong>{m.name}</strong>
+                              <StatusBadge status={m.status} dot={false} />
+                            </div>
+                            <p>{m.description}</p>
+                            <div className="account-milestone-meta">
+                              <span><Calendar size={12} /> {dateId(m.planned_start)} – {dateId(m.planned_end)}</span>
+                              {m.actual_end && <span>Selesai: {dateId(m.actual_end)}</span>}
+                            </div>
+                          </div>
+                          <div className="account-milestone-progress">
+                            <b>{Number(m.progress).toLocaleString('id-ID')}%</b>
+                            <div className="account-progress-bar"><i style={{ width: `${m.progress}%` }} /></div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="panel account-panel">
             <div className="panel-head">
               <div>
@@ -90,10 +192,10 @@ export default function UserDashboard() {
                     <div className="account-row-meta">
                       <span>Total</span>
                       <strong>{idr(item.total)}</strong>
-                      <small>termasuk PPN 11%</small>
+                      <small>Produk {idr(item.product_subtotal)} · Jasa {idr(item.service_subtotal)}</small>
                     </div>
                     <StatusBadge status={item.status} />
-                    <Link to={`/quotation/${item.token}`} className="account-row-link" aria-label={`Lihat ${item.number}`}>
+                    <Link to={`/akun/quotation/${item.id}`} className="account-row-link" aria-label={`Lihat ${item.number}`}>
                       Lihat <ArrowUpRight size={16} />
                     </Link>
                   </article>

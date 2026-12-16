@@ -43,6 +43,10 @@ export const STATUS_TONE = {
   Accepted: 'green',
   Rejected: 'red',
   Expired: 'gray',
+  'Not Started': 'gray',
+  'In Progress': 'blue',
+  Completed: 'green',
+  Delayed: 'red',
 }
 
 export function initials(name = '') {

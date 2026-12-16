@@ -1,19 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Logo from '../components/Logo'
 import StatusBadge from '../components/StatusBadge'
 import { ErrorState, PageLoader } from '../components/States'
-import { api, pdfUrl } from '../lib/api'
+import { accountPdfUrl, adminPdfUrl, api } from '../lib/api'
 import { useFetch } from '../lib/hooks'
 import { dateId, idr } from '../lib/format'
-import { ArrowRight, CheckCircle, Copy, Download, Mail, MapPin, Phone, Printer, Shield } from '../components/Icons'
-import { useToast } from '../context/ToastContext'
+import { ArrowRight, CheckCircle, Download, Mail, MapPin, Phone, Printer, Shield, Sparkle } from '../components/Icons'
+import { useAuth } from '../context/AuthContext'
 
-export default function QuotationView() {
-  const { token } = useParams()
-  const { show } = useToast()
-  const { data, loading, error, reload } = useFetch(() => api(`/public/quotations/${token}`), [token])
-  const [copied, setCopied] = useState(false)
+export default function QuotationView({ scope = 'account' }) {
+  const { id } = useParams()
+  const { user } = useAuth()
+  const endpoint = scope === 'admin' ? `/admin/quotations/${id}` : `/account/quotations/${id}`
+  const { data, loading, error, reload } = useFetch(() => api(endpoint), [endpoint])
+  const pdfHref = scope === 'admin' ? adminPdfUrl(id) : accountPdfUrl(id)
+  const backTo = scope === 'admin' ? '/admin/quotations' : (user?.role === 'admin' ? '/admin' : '/akun')
 
   useEffect(() => { document.title = 'Penawaran Harga — SBA' }, [])
 
@@ -23,23 +25,20 @@ export default function QuotationView() {
       <div className="quote-page">
         <div className="container section">
           <ErrorState message={error} onRetry={reload} />
-          <div className="center mt-24"><Link to="/" className="btn btn-outline">Kembali ke beranda</Link></div>
+          <div className="center mt-24"><Link to={backTo} className="btn btn-outline">Kembali</Link></div>
         </div>
       </div>
     )
   }
 
   const q = data.quotation
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href)
-      setCopied(true)
-      show('Tautan quotation disalin.')
-      setTimeout(() => setCopied(false), 2500)
-    } catch {
-      show('Gagal menyalin tautan.', 'error')
-    }
-  }
+  const ai = q.ai_analysis && typeof q.ai_analysis === 'object' ? q.ai_analysis : null
+  const productSubtotal = Number(q.product_subtotal) || 0
+  const serviceSubtotal = Number(q.service_subtotal) || 0
+  const hasSplit = productSubtotal > 0 || serviceSubtotal > 0
+  const fallbackProduct = Number(q.default_product_subtotal) || 0
+  const fallbackService = Number(q.default_service_subtotal) || 0
+  const adjusted = hasSplit && (productSubtotal !== fallbackProduct || serviceSubtotal !== fallbackService)
 
   return (
     <div className="quote-page">
@@ -47,10 +46,9 @@ export default function QuotationView() {
         <div className="container quote-topbar-inner">
           <Logo />
           <div className="quote-topbar-actions no-print">
-            <Link to="/" className="btn btn-ghost btn-sm">Kembali ke situs</Link>
-            <button className="btn btn-outline btn-sm" onClick={copyLink}>{copied ? <CheckCircle size={16} /> : <Copy size={16} />} {copied ? 'Tersalin' : 'Salin tautan'}</button>
+            <Link to={backTo} className="btn btn-ghost btn-sm">Kembali</Link>
             <button className="btn btn-outline btn-sm" onClick={() => window.print()}><Printer size={16} /> Cetak</button>
-            <a className="btn btn-primary btn-sm" href={pdfUrl(token)}><Download size={16} /> Unduh PDF</a>
+            <a className="btn btn-primary btn-sm" href={pdfHref}><Download size={16} /> Unduh PDF</a>
           </div>
         </div>
       </header>
@@ -59,8 +57,8 @@ export default function QuotationView() {
         <div className="quote-notice no-print">
           <CheckCircle size={20} />
           <div>
-            <strong>Penawaran resmi berhasil dibuat</strong>
-            <span>Nomor <b>{q.number}</b> telah tercatat di sistem CRM kami. Simpan tautan halaman ini untuk mengakses dokumen kembali.</span>
+            <strong>Dokumen quotation internal</strong>
+            <span>Nomor <b>{q.number}</b> hanya dapat diakses oleh pemilik quotation atau administrator yang sudah login.</span>
           </div>
         </div>
 
@@ -114,7 +112,10 @@ export default function QuotationView() {
                   <tr key={item.id}>
                     <td>
                       <strong>{item.name}</strong>
-                      <span className="quote-item-sku">{item.sku} · per {item.unit}</span>
+                      <span className="quote-item-sku">{item.sku} · {item.category === 'jasa' ? 'Jasa' : 'Produk'} · per {item.unit}</span>
+                      {item.category === 'jasa' && Number(item.product_price) > 0 && (
+                        <span className="quote-item-sku">Produk {idr(item.product_price)} · Jasa {idr(item.service_price)} / {item.unit}</span>
+                      )}
                     </td>
                     <td className="num">{Number(item.qty).toLocaleString('id-ID')}</td>
                     <td className="num">{idr(item.price)}</td>
@@ -124,6 +125,29 @@ export default function QuotationView() {
               </tbody>
             </table>
           </div>
+
+          {ai?.analysis && (
+            <div className="quote-ai-block">
+              <div className="quote-ai-head">
+                <Sparkle size={16} />
+                <strong>{ai.mode === 'ai' ? 'Analisis Gambar AI' : 'Simulasi Estimator (AI belum terhubung)'}</strong>
+                {ai.analysis.estimatedAreaM2 && <span>± {Number(ai.analysis.estimatedAreaM2).toLocaleString('id-ID')} m²</span>}
+                {ai.analysis.confidence != null && <span>Keyakinan {Math.round(ai.analysis.confidence * 100)}%</span>}
+              </div>
+              {ai.analysis.assumptions?.length > 0 && (
+                <div>
+                  <span className="quote-label">Asumsi</span>
+                  <ul>{ai.analysis.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
+                </div>
+              )}
+              {ai.analysis.uncertainties?.length > 0 && (
+                <div>
+                  <span className="quote-label">Ketidakpastian</span>
+                  <ul>{ai.analysis.uncertainties.map((a, i) => <li key={i}>{a}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="quote-bottom">
             <div className="quote-terms">
@@ -146,6 +170,17 @@ export default function QuotationView() {
             </div>
             <div className="quote-totals">
               <div><span>Subtotal</span><b>{idr(q.subtotal)}</b></div>
+              {hasSplit && (
+                <>
+                  <div><span>Subtotal produk</span><b>{idr(productSubtotal)}</b></div>
+                  <div><span>Subtotal jasa</span><b>{idr(serviceSubtotal)}</b></div>
+                  {adjusted && (
+                    <div className="quote-adjust-note">
+                      <span>Default produk {idr(fallbackProduct)} · jasa {idr(fallbackService)}</span>
+                    </div>
+                  )}
+                </>
+              )}
               {q.discount > 0 && <div className="is-discount"><span>Diskon ({q.discount_percent}%)</span><b>-{idr(q.discount)}</b></div>}
               {q.tax_amount > 0 && <div><span>PPN ({q.tax_rate}%)</span><b>{idr(q.tax_amount)}</b></div>}
               <div><span>Ongkos kirim</span><b>Dihitung terpisah</b></div>

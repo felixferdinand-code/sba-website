@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom'
 import StatusBadge from '../../components/StatusBadge'
 import { ErrorState, Skeleton, TableSkeleton } from '../../components/States'
-import { ArrowRight, Box, FileText, Folder, Plus, TrendingUp, Users } from '../../components/Icons'
+import { ArrowRight, Box, FileText, Folder, Plus, Target, TrendingUp, Users } from '../../components/Icons'
 import { api } from '../../lib/api'
 import { useFetch } from '../../lib/hooks'
-import { idrCompact, dateTimeId, initials, num } from '../../lib/format'
+import { idr, idrCompact, dateTimeId, initials, num } from '../../lib/format'
 
 const STATUS_ORDER = ['New Lead', 'Contacted', 'Quotation Sent', 'Deal', 'Cancelled']
 const STATUS_COLORS = {
@@ -32,12 +32,13 @@ export default function Dashboard() {
   const stats = [
     { label: 'Total leads', value: loading ? '—' : num(leads?.total), sub: 'Seluruh pipeline', icon: <Users size={20} />, tone: 'navy' },
     { label: 'Lead bulan ini', value: loading ? '—' : num(leads?.newThisMonth), sub: 'Masuk bulan berjalan', icon: <TrendingUp size={20} />, tone: 'orange' },
-    { label: 'Nilai pipeline', value: loading ? '—' : idrCompact(leads?.pipelineValue), sub: 'Lead aktif & penawaran', icon: <FileText size={20} />, tone: 'blue' },
+    { label: 'Nilai pipeline', value: loading ? '—' : idrCompact(leads?.pipelineValue), sub: 'Quotation aktif + lead aktif (tanpa dobel)', icon: <FileText size={20} />, tone: 'blue' },
     { label: 'Nilai deal', value: loading ? '—' : idrCompact(leads?.wonValue), sub: 'Quotation diterima', icon: <Folder size={20} />, tone: 'green' },
   ]
 
   const maxMonthly = Math.max(1, ...(data?.monthly || []).map((m) => m.total))
   const statusMax = Math.max(1, ...Object.values(leads?.byStatus || {}))
+  const ms = data?.orderMilestones || data?.milestones
 
   return (
     <div className="dash">
@@ -88,16 +89,21 @@ export default function Dashboard() {
               })}
             </div>
           )}
+          <div className="pipeline-breakdown">
+            <div><span>Quotation aktif ({leads?.pipeline?.openQuotationCount ?? 0})</span><b>{loading ? '—' : idr(leads?.pipeline?.openQuotationsValue || 0)}</b></div>
+            <div><span>Lead aktif tanpa quotation ({leads?.pipeline?.activeLeadCount ?? 0})</span><b>{loading ? '—' : idr(leads?.pipeline?.activeLeadsValue || 0)}</b></div>
+          </div>
           <div className="pipeline-total">
             <span>Total pipeline</span>
             <strong>{loading ? '—' : idrCompact(leads?.pipelineValue)}</strong>
           </div>
+          <p className="pipeline-def">{leads?.pipeline?.definition} <Link to="/admin/laporan" className="report-inline-link">Lihat rincian di Laporan →</Link></p>
         </section>
 
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>Lead 6 bulan terakhir</h2>
+              <h2>Trend Lead 6 Bulan</h2>
               <p>Tren akuisisi lead masuk</p>
             </div>
           </div>
@@ -124,6 +130,35 @@ export default function Dashboard() {
       </div>
 
       <div className="dash-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2><Target size={17} /> Progress pekerjaan</h2>
+              <p>Ringkasan milestone pesanan pelanggan (quotation Accepted)</p>
+            </div>
+            <Link to="/admin/progress" className="link-arrow">Kelola progress <ArrowRight size={15} /></Link>
+          </div>
+          {loading ? <TableSkeleton rows={3} /> : (
+            <div className="milestone-summary">
+              <div className="milestone-summary-top">
+                <div>
+                  <span>Rata-rata progress</span>
+                  <strong>{ms?.avgProgress ?? 0}%</strong>
+                </div>
+                <div className="milestone-summary-bar"><i style={{ width: `${ms?.avgProgress ?? 0}%` }} /></div>
+              </div>
+              <div className="milestone-summary-grid">
+                <div><span>Pesanan</span><strong>{ms?.totalOrders ?? ms?.totalProjects ?? 0}</strong></div>
+                <div><span>Selesai</span><strong>{ms?.completedMilestones ?? 0}</strong></div>
+                <div><span>Berjalan</span><strong>{ms?.inProgressMilestones ?? 0}</strong></div>
+                <div><span>Terlambat</span><strong>{ms?.delayedMilestones ?? 0}</strong></div>
+                <div><span>Belum mulai</span><strong>{ms?.notStartedMilestones ?? 0}</strong></div>
+              </div>
+              <p className="pipeline-def milestone-foot">Proyek portofolio: {data?.milestones?.totalProjects ?? 0} proyek · rata-rata progress {data?.milestones?.avgProgress ?? 0}%</p>
+            </div>
+          )}
+        </section>
+
         <section className="panel">
           <div className="panel-head">
             <div>

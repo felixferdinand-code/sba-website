@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS products (
   short_desc TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   price DOUBLE PRECISION NOT NULL DEFAULT 0,
+  product_price DOUBLE PRECISION NOT NULL DEFAULT 0,
+  service_price DOUBLE PRECISION NOT NULL DEFAULT 0,
   unit TEXT NOT NULL DEFAULT 'unit',
   min_order INTEGER NOT NULL DEFAULT 1,
   specs TEXT NOT NULL DEFAULT '[]',
@@ -159,11 +161,16 @@ CREATE TABLE IF NOT EXISTS quotations (
   project_location TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   subtotal DOUBLE PRECISION NOT NULL DEFAULT 0,
+  product_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0,
+  service_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0,
+  default_product_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0,
+  default_service_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0,
   discount DOUBLE PRECISION NOT NULL DEFAULT 0,
   discount_percent DOUBLE PRECISION NOT NULL DEFAULT 0,
   tax_rate DOUBLE PRECISION NOT NULL DEFAULT 11,
   tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
   total DOUBLE PRECISION NOT NULL DEFAULT 0,
+  ai_analysis TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'Draft'
     CHECK (status IN ('Draft','Sent','Accepted','Rejected','Expired')),
   valid_until DATE NOT NULL,
@@ -176,11 +183,97 @@ CREATE TABLE IF NOT EXISTS quotation_items (
   product_id INTEGER,
   name TEXT NOT NULL,
   sku TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'material',
   unit TEXT NOT NULL DEFAULT 'unit',
   price DOUBLE PRECISION NOT NULL,
+  product_price DOUBLE PRECISION NOT NULL DEFAULT 0,
+  service_price DOUBLE PRECISION NOT NULL DEFAULT 0,
   qty DOUBLE PRECISION NOT NULL,
+  product_total DOUBLE PRECISION NOT NULL DEFAULT 0,
+  service_total DOUBLE PRECISION NOT NULL DEFAULT 0,
   line_total DOUBLE PRECISION NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS project_milestones (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL DEFAULT 1,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  weight DOUBLE PRECISION NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Not Started'
+    CHECK (status IN ('Not Started','In Progress','Completed','Delayed')),
+  progress DOUBLE PRECISION NOT NULL DEFAULT 0
+    CHECK (progress >= 0 AND progress <= 100),
+  planned_start DATE,
+  planned_end DATE,
+  actual_start DATE,
+  actual_end DATE,
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS quotation_milestones (
+  id SERIAL PRIMARY KEY,
+  quotation_id INTEGER NOT NULL REFERENCES quotations(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL DEFAULT 1,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  weight DOUBLE PRECISION NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Not Started'
+    CHECK (status IN ('Not Started','In Progress','Completed','Delayed')),
+  progress DOUBLE PRECISION NOT NULL DEFAULT 0
+    CHECK (progress >= 0 AND progress <= 100),
+  planned_start DATE,
+  planned_end DATE,
+  actual_start DATE,
+  actual_end DATE,
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (quotation_id, seq)
+);
+
+-- Migrasi aman untuk database yang sudah berjalan
+ALTER TABLE products ADD COLUMN IF NOT EXISTS product_price DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS service_price DOUBLE PRECISION NOT NULL DEFAULT 0;
+UPDATE products SET service_price = price, product_price = 0
+  WHERE category = 'jasa' AND product_price = 0 AND service_price = 0 AND price > 0;
+UPDATE products SET product_price = price, service_price = 0
+  WHERE category <> 'jasa' AND product_price = 0 AND service_price = 0 AND price > 0;
+
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'material';
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS product_price DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS service_price DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS product_total DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotation_items ADD COLUMN IF NOT EXISTS service_total DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+UPDATE quotation_items qi
+  SET category = COALESCE((SELECT p.category FROM products p WHERE p.id = qi.product_id), qi.category)
+  WHERE qi.product_id IS NOT NULL;
+UPDATE quotation_items SET service_price = price, service_total = line_total, product_price = 0, product_total = 0
+  WHERE category = 'jasa' AND service_price = 0 AND service_total = 0 AND product_price = 0 AND product_total = 0 AND price > 0;
+UPDATE quotation_items SET product_price = price, product_total = line_total
+  WHERE category <> 'jasa' AND service_price = 0 AND service_total = 0 AND product_price = 0 AND product_total = 0 AND price > 0;
+
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS product_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS service_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS default_product_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS default_service_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS ai_analysis TEXT NOT NULL DEFAULT '';
+
+UPDATE quotations q
+  SET product_subtotal = x.pt, service_subtotal = x.st,
+      default_product_subtotal = x.pt, default_service_subtotal = x.st
+  FROM (
+    SELECT quotation_id, COALESCE(SUM(product_total), 0)::float8 AS pt, COALESCE(SUM(service_total), 0)::float8 AS st
+    FROM quotation_items GROUP BY quotation_id
+  ) x
+  WHERE q.id = x.quotation_id AND q.product_subtotal = 0 AND q.service_subtotal = 0
+    AND q.default_product_subtotal = 0 AND q.default_service_subtotal = 0;
+UPDATE quotations SET product_subtotal = subtotal, default_product_subtotal = subtotal
+  WHERE subtotal > 0 AND product_subtotal = 0 AND service_subtotal = 0
+    AND default_product_subtotal = 0 AND default_service_subtotal = 0;
 
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
@@ -188,6 +281,8 @@ CREATE INDEX IF NOT EXISTS idx_followups_lead ON followups(lead_id);
 CREATE INDEX IF NOT EXISTS idx_quotation_items_q ON quotation_items(quotation_id);
 CREATE INDEX IF NOT EXISTS idx_quotations_lead ON quotations(lead_id);
 CREATE INDEX IF NOT EXISTS idx_quotations_user ON quotations(user_id);
+CREATE INDEX IF NOT EXISTS idx_milestones_project ON project_milestones(project_id);
+CREATE INDEX IF NOT EXISTS idx_qmilestones_quotation ON quotation_milestones(quotation_id);
 `
 
 export async function ensureSchema() {

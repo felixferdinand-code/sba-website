@@ -33,8 +33,8 @@ export async function api(path, { method = 'GET', body } = {}) {
   return json?.data ?? json
 }
 
-export function pdfUrl(token) {
-  return `/api/public/quotations/${encodeURIComponent(token)}/pdf`
+export function accountPdfUrl(id) {
+  return `/api/account/quotations/${encodeURIComponent(id)}/pdf`
 }
 
 export function adminPdfUrl(id) {

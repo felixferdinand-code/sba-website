@@ -131,25 +131,33 @@ export default function Contact() {
           <aside className="contact-side">
             <div className="contact-info-card">
               <h3>Hubungi langsung</h3>
-              <a href="https://wa.me/6281210008899" target="_blank" rel="noreferrer" className="contact-line">
-                <span className="contact-line-icon"><WhatsApp size={19} /></span>
-                <div><span>WhatsApp</span><strong>+62 812 1000 8899</strong></div>
-              </a>
-              <a href="tel:+622150008899" className="contact-line">
-                <span className="contact-line-icon"><Phone size={19} /></span>
-                <div><span>Telepon kantor</span><strong>+62 21 5000 8899</strong></div>
-              </a>
-              <a href="mailto:sales@sumberberkatabadi.co.id" className="contact-line">
-                <span className="contact-line-icon"><Mail size={19} /></span>
-                <div><span>Email</span><strong>sales@sumberberkatabadi.co.id</strong></div>
-              </a>
-              <div className="contact-line">
-                <span className="contact-line-icon"><MapPin size={19} /></span>
-                <div><span>Kantor pusat</span><strong>Gedung SBA, Jl. Jend. Sudirman Kav. 52-53, Jakarta Selatan 12190</strong></div>
+              <p className="contact-info-sub">Pilih kanal yang paling nyaman untuk terhubung dengan tim SBA.</p>
+              <div className="contact-line-list">
+                <a href="https://wa.me/6281210008899" target="_blank" rel="noreferrer" className="contact-line contact-line--wa">
+                  <span className="contact-line-icon"><WhatsApp size={19} /></span>
+                  <div><span>WhatsApp</span><strong>+62 812 1000 8899</strong></div>
+                  <ArrowRight size={15} className="contact-line-arrow" />
+                </a>
+                <a href="tel:+622150008899" className="contact-line contact-line--phone">
+                  <span className="contact-line-icon"><Phone size={19} /></span>
+                  <div><span>Telepon kantor</span><strong>+62 21 5000 8899</strong></div>
+                  <ArrowRight size={15} className="contact-line-arrow" />
+                </a>
+                <a href="mailto:sales@sumberberkatabadi.co.id" className="contact-line contact-line--mail">
+                  <span className="contact-line-icon"><Mail size={19} /></span>
+                  <div><span>Email</span><strong>sales@sumberberkatabadi.co.id</strong></div>
+                  <ArrowRight size={15} className="contact-line-arrow" />
+                </a>
               </div>
-              <div className="contact-line">
-                <span className="contact-line-icon"><Clock size={19} /></span>
-                <div><span>Jam operasional</span><strong>Senin–Jumat, 08.30–17.30 WIB</strong></div>
+              <div className="contact-line-list contact-line-list--info">
+                <div className="contact-line contact-line--address">
+                  <span className="contact-line-icon"><MapPin size={19} /></span>
+                  <div><span>Kantor pusat</span><strong>Gedung SBA, Jl. Jend. Sudirman Kav. 52-53, Jakarta Selatan 12190</strong></div>
+                </div>
+                <div className="contact-line contact-line--clock">
+                  <span className="contact-line-icon"><Clock size={19} /></span>
+                  <div><span>Jam operasional</span><strong>Senin–Jumat, 08.30–17.30 WIB</strong></div>
+                </div>
               </div>
             </div>
             <div className="contact-promo">
@@ -160,7 +168,7 @@ export default function Contact() {
             <div className="contact-promo dark">
               <h3>Sudah punya quotation?</h3>
               <p>Gunakan nomor penawaran dan tautan yang kami kirim untuk membuka kembali dokumen Anda.</p>
-              <p className="contact-small">Tautan berbentuk <code>/quotation/&lt;token&gt;</code> dan hanya dapat diakses dengan token unik Anda.</p>
+              <p className="contact-small">Quotation tersimpan di akun Anda dan hanya dapat dibuka setelah login melalui menu <code>Akun</code>.</p>
             </div>
           </aside>
         </div>

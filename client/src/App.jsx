@@ -23,6 +23,8 @@ import Leads from './pages/admin/Leads'
 import AdminProducts from './pages/admin/Products'
 import AdminProjects from './pages/admin/Projects'
 import AdminQuotations from './pages/admin/Quotations'
+import AdminReports from './pages/admin/Reports'
+import AdminProgress from './pages/admin/Progress'
 
 function ProtectedRoute({ children, role }) {
   const { user, loading } = useAuth()
@@ -55,7 +57,7 @@ export default function App() {
                 <Route path="kontak" element={<Contact />} />
                 <Route path="akun" element={<ProtectedRoute><UserDashboard /></ProtectedRoute>} />
               </Route>
-              <Route path="quotation/:token" element={<QuotationView />} />
+              <Route path="akun/quotation/:id" element={<ProtectedRoute><QuotationView scope="account" /></ProtectedRoute>} />
               <Route path="login" element={<Login />} />
               <Route path="daftar" element={<Register />} />
               <Route path="admin" element={<ProtectedRoute role="admin"><AdminLayout /></ProtectedRoute>}>
@@ -64,6 +66,9 @@ export default function App() {
                 <Route path="produk" element={<AdminProducts />} />
                 <Route path="portofolio" element={<AdminProjects />} />
                 <Route path="quotations" element={<AdminQuotations />} />
+                <Route path="quotations/:id" element={<QuotationView scope="admin" />} />
+                <Route path="laporan" element={<AdminReports />} />
+                <Route path="progress" element={<AdminProgress />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>

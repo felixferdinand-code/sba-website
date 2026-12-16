@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Cart } from './Icons'
-import { idr, CATEGORY_LABEL } from '../lib/format'
+import { CATEGORY_LABEL } from '../lib/format'
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
 
@@ -29,10 +29,9 @@ export default function ProductCard({ product }) {
         <h3><Link to={`/katalog/${product.slug}`}>{product.name}</Link></h3>
         <p className="product-desc">{product.short_desc}</p>
         <div className="product-foot">
-          <div className="product-price">
-            <strong>{idr(product.price)}</strong>
-            <span>/ {product.unit}</span>
-            <small>Min. {product.min_order} {product.unit}</small>
+          <div className="product-catalog-meta">
+            <span>Satuan: {product.unit}</span>
+            <small>Detail harga &amp; estimasi tersedia di Estimator RAB setelah login.</small>
           </div>
           <button className="icon-btn icon-btn-orange" onClick={add} aria-label={`Tambah ${product.name} ke estimasi`} title="Tambah ke Estimator RAB">
             <Cart size={18} />

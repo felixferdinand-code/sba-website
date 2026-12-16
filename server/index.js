@@ -12,14 +12,18 @@ import {
   str, email, phone, num, oneOf, slugify, parseJsonArray,
 } from './validators.js'
 import { streamQuotationPdf } from './pdf.js'
+import { analyzePropertyImage, normalizePrices, TAX_RATE } from './ai.js'
+import { ensureAllProjectMilestones, ensureProjectMilestones, ensureQuotationMilestones, ensureAllQuotationMilestones, MILESTONE_STATUSES } from './milestones.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 await seedIfEmpty()
+await ensureAllProjectMilestones()
+await ensureAllQuotationMilestones()
 
 const app = express()
 app.set('trust proxy', 1)
 app.disable('x-powered-by')
-app.use(express.json({ limit: '256kb' }))
+app.use(express.json({ limit: '12mb' }))
 app.use(cookieParser())
 app.use(originGuard)
 
@@ -57,8 +61,12 @@ async function addFollowup(leadId, type, note, createdBy) {
 
 function mapProduct(p) {
   if (!p) return null
+  const { productPrice, servicePrice, totalPrice } = normalizePrices(p)
   return {
     ...p,
+    price: totalPrice,
+    product_price: productPrice,
+    service_price: servicePrice,
     specs: parseJsonArray(p.specs, []),
     bom: parseJsonArray(p.bom, []),
     featured: !!p.featured,
@@ -71,20 +79,191 @@ function mapProject(p) {
   return { ...p, scope: parseJsonArray(p.scope, []), featured: !!p.featured }
 }
 
-async function getQuoteByToken(token) {
-  const quote = await db.prepare('SELECT * FROM quotations WHERE token = ?').get(token)
-  if (!quote) return null
-  quote.items = await db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
-  return quote
-}
-
 async function getQuoteById(id) {
   const quote = await db.prepare('SELECT * FROM quotations WHERE id = ?').get(id)
   if (!quote) return null
   quote.items = await db.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id').all(quote.id)
   const lead = quote.lead_id ? await db.prepare('SELECT id, code, name, status FROM leads WHERE id = ?').get(quote.lead_id) : null
   quote.lead = lead || null
+  try { quote.ai_analysis = quote.ai_analysis ? JSON.parse(quote.ai_analysis) : null } catch { quote.ai_analysis = null }
+  delete quote.token
   return quote
+}
+
+const ACTIVE_LEAD_STATUSES = ['New Lead', 'Contacted', 'Quotation Sent']
+
+async function computePipeline() {
+  const openQuotes = await db.prepare(`SELECT q.id, q.number, q.customer_name, q.customer_company, q.project_name,
+      q.project_location, q.total, q.subtotal, q.status, q.lead_id, q.created_at
+    FROM quotations q WHERE q.status IN ('Draft','Sent') ORDER BY q.total DESC, q.id DESC`).all()
+  const activeLeads = await db.prepare(`SELECT l.id, l.code, l.name, l.company, l.phone, l.email, l.status, l.budget,
+      l.product_interest, l.created_at,
+      EXISTS (SELECT 1 FROM quotations q WHERE q.lead_id = l.id AND q.status IN ('Draft','Sent')) AS has_open_quote
+    FROM leads l WHERE l.status IN (?, ?, ?) ORDER BY l.budget DESC, l.id DESC`).all(...ACTIVE_LEAD_STATUSES)
+
+  const quoteItems = openQuotes.map((q) => ({
+    type: 'quotation', id: q.id, reference: q.number, name: q.customer_name, company: q.customer_company || '',
+    project: q.project_name || q.project_location || '', status: q.status, value: Number(q.total) || 0,
+  }))
+  const leadItems = activeLeads.filter((l) => !l.has_open_quote).map((l) => ({
+    type: 'lead', id: l.id, reference: l.code, name: l.name, company: l.company || '',
+    project: l.product_interest || '', status: l.status, value: Number(l.budget) || 0,
+  }))
+  const items = [...quoteItems, ...leadItems]
+  const openQuotationsValue = quoteItems.reduce((s, i) => s + i.value, 0)
+  const activeLeadsValue = leadItems.reduce((s, i) => s + i.value, 0)
+  const byStage = {}
+  for (const status of ACTIVE_LEAD_STATUSES) byStage[status] = { count: 0, value: 0 }
+  for (const q of openQuotes) {
+    const status = 'Quotation Sent'
+    byStage[status].count += 1
+    byStage[status].value += Number(q.total) || 0
+  }
+  for (const l of leadItems) {
+    if (!byStage[l.status]) byStage[l.status] = { count: 0, value: 0 }
+    byStage[l.status].count += 1
+    byStage[l.status].value += l.value
+  }
+  return {
+    total: openQuotationsValue + activeLeadsValue,
+    openQuotationsValue,
+    activeLeadsValue,
+    openQuotationCount: quoteItems.length,
+    activeLeadCount: leadItems.length,
+    byStage,
+    items,
+    definition: 'Nilai quotation aktif (Draft/Sent) + estimasi anggaran lead aktif (New Lead/Contacted/Quotation Sent) yang belum memiliki quotation aktif. Tidak terjadi perhitungan ganda.',
+  }
+}
+
+async function computeMilestoneSummary() {
+  const rows = await db.prepare(`SELECT m.*, p.title AS project_title, p.category AS project_category, p.year AS project_year
+    FROM project_milestones m JOIN projects p ON p.id = m.project_id ORDER BY m.project_id, m.seq`).all()
+  const projects = await db.prepare('SELECT id, title, category, year FROM projects ORDER BY year DESC, id DESC').all()
+  const byProject = projects.map((p) => {
+    const milestones = rows.filter((m) => m.project_id === p.id)
+    const totalWeight = milestones.reduce((s, m) => s + (Number(m.weight) || 0), 0) || 100
+    const progress = Math.round(milestones.reduce((s, m) => s + (Number(m.weight) || 0) * (Number(m.progress) || 0), 0) / totalWeight)
+    const counts = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s, 0]))
+    for (const m of milestones) counts[m.status] = (counts[m.status] || 0) + 1
+    let status = 'Not Started'
+    if (progress >= 100) status = 'Completed'
+    else if (progress > 0) status = 'In Progress'
+    if (milestones.some((m) => m.status === 'Delayed')) status = 'Delayed'
+    return { ...p, milestones, progress, status, byStatus: counts, milestoneCount: milestones.length }
+  })
+  const avgProgress = byProject.length
+    ? Math.round(byProject.reduce((s, p) => s + p.progress, 0) / byProject.length)
+    : 0
+  const counts = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s, 0]))
+  for (const m of rows) counts[m.status] = (counts[m.status] || 0) + 1
+  return {
+    projects: byProject,
+    summary: {
+      totalProjects: byProject.length,
+      totalMilestones: rows.length,
+      avgProgress,
+      completedMilestones: counts.Completed,
+      inProgressMilestones: counts['In Progress'],
+      delayedMilestones: counts.Delayed,
+      notStartedMilestones: counts['Not Started'],
+      projectsByStatus: {
+        Completed: byProject.filter((p) => p.status === 'Completed').length,
+        'In Progress': byProject.filter((p) => p.status === 'In Progress').length,
+        Delayed: byProject.filter((p) => p.status === 'Delayed').length,
+        'Not Started': byProject.filter((p) => p.status === 'Not Started').length,
+      },
+    },
+  }
+}
+
+async function computeOrderMilestoneSummary(userId = null) {
+  const userFilter = userId ? 'AND q.user_id = ?' : ''
+  const userParams = userId ? [userId] : []
+  const quotes = await db.prepare(`SELECT q.id, q.number, q.customer_name, q.customer_email, q.customer_phone,
+      q.project_name, q.project_location, q.subtotal, q.tax_amount, q.total, q.status, q.user_id, q.created_at,
+      u.name AS user_name
+    FROM quotations q LEFT JOIN users u ON u.id = q.user_id
+    WHERE q.status = 'Accepted' ${userFilter} ORDER BY q.id DESC`).all(...userParams)
+  const rows = await db.prepare(`SELECT m.*, q.user_id FROM quotation_milestones m
+    JOIN quotations q ON q.id = m.quotation_id
+    WHERE q.status = 'Accepted' ${userFilter} ORDER BY m.quotation_id, m.seq`).all(...userParams)
+  const orders = quotes.map((q) => {
+    const milestones = rows.filter((m) => m.quotation_id === q.id)
+    const totalWeight = milestones.reduce((s, m) => s + (Number(m.weight) || 0), 0) || 100
+    const progress = Math.round(milestones.reduce((s, m) => s + (Number(m.weight) || 0) * (Number(m.progress) || 0), 0) / totalWeight)
+    const counts = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s, 0]))
+    for (const m of milestones) counts[m.status] = (counts[m.status] || 0) + 1
+    let status = 'Not Started'
+    if (progress >= 100) status = 'Completed'
+    else if (progress > 0) status = 'In Progress'
+    if (milestones.some((m) => m.status === 'Delayed')) status = 'Delayed'
+    return { ...q, milestones, progress, status, byStatus: counts, milestoneCount: milestones.length }
+  })
+  const avgProgress = orders.length
+    ? Math.round(orders.reduce((s, o) => s + o.progress, 0) / orders.length)
+    : 0
+  const counts = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s, 0]))
+  for (const m of rows) counts[m.status] = (counts[m.status] || 0) + 1
+  return {
+    orders,
+    summary: {
+      totalOrders: orders.length,
+      totalMilestones: rows.length,
+      avgProgress,
+      completedMilestones: counts.Completed,
+      inProgressMilestones: counts['In Progress'],
+      delayedMilestones: counts.Delayed,
+      notStartedMilestones: counts['Not Started'],
+      ordersByStatus: {
+        Completed: orders.filter((o) => o.status === 'Completed').length,
+        'In Progress': orders.filter((o) => o.status === 'In Progress').length,
+        Delayed: orders.filter((o) => o.status === 'Delayed').length,
+        'Not Started': orders.filter((o) => o.status === 'Not Started').length,
+      },
+    },
+  }
+}
+
+async function applyMilestoneUpdate(table, parentCol, milestoneId, body) {
+  const milestone = await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(milestoneId)
+  if (!milestone) throw new HttpError(404, 'Milestone tidak ditemukan.')
+  let status = body.status !== undefined ? oneOf(body.status, MILESTONE_STATUSES, 'Status milestone') : milestone.status
+  let progress = body.progress !== undefined
+    ? num(body.progress, { field: 'Progress', min: 0, max: 100 })
+    : Number(milestone.progress) || 0
+  if (status === 'Completed') progress = 100
+  if (status === 'Not Started') progress = 0
+  if (progress === 100 && status !== 'Completed') status = 'Completed'
+  if (progress > 0 && status === 'Not Started') status = 'In Progress'
+  if (status === 'In Progress' && progress === 0 && body.progress === undefined) progress = 1
+
+  if (status === 'In Progress' || status === 'Completed' || progress > 0) {
+    if (milestone.seq > 1) {
+      const prev = await db.prepare(`SELECT * FROM ${table} WHERE ${parentCol} = ? AND seq = ?`).get(milestone[parentCol], milestone.seq - 1)
+      if (prev && prev.status !== 'Completed') {
+        throw new HttpError(409, `Milestone sebelumnya "${prev.name}" harus berstatus Completed terlebih dahulu.`)
+      }
+    }
+  }
+  if (status === 'Not Started' || progress === 0) {
+    const next = await db.prepare(`SELECT * FROM ${table} WHERE ${parentCol} = ? AND seq = ?`).get(milestone[parentCol], milestone.seq + 1)
+    if (next && (Number(next.progress) > 0 || next.status !== 'Not Started')) {
+      throw new HttpError(409, `Milestone berikutnya "${next.name}" sudah berjalan. Kembalikan milestone berikutnya ke Not Started terlebih dahulu.`)
+    }
+  }
+
+  const actualStart = progress > 0 || status === 'In Progress' || status === 'Completed'
+    ? (milestone.actual_start || new Date().toISOString().slice(0, 10))
+    : null
+  const actualEnd = status === 'Completed'
+    ? (milestone.actual_end || new Date().toISOString().slice(0, 10))
+    : null
+  const notes = body.notes !== undefined ? str(body.notes, { field: 'Catatan milestone', max: 1000 }) : milestone.notes
+  await db.prepare(`UPDATE ${table}
+    SET status = ?, progress = ?, actual_start = ?, actual_end = ?, notes = ?, updated_at = datetime('now')
+    WHERE id = ?`).run(status, Math.round(progress * 100) / 100, actualStart, actualEnd, notes, milestone.id)
+  return await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(milestone.id)
 }
 
 function validateLeadInput(body, { admin = false } = {}) {
@@ -194,7 +373,12 @@ app.post('/api/public/leads', rateLimit({ windowMs: 60 * 60 * 1000, max: 12, key
   ok(res, { id: Number(result.lastInsertRowid), code, message: 'Terima kasih! Tim kami akan menghubungi Anda dalam 1x24 jam kerja.' }, 201)
 })
 
-app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15, key: 'quote' }), requireAuth, async (req, res) => {
+app.post('/api/estimator/ai-analyze', rateLimit({ windowMs: 60 * 60 * 1000, max: 30, key: 'ai' }), requireAuth, async (req, res) => {
+  const result = await analyzePropertyImage(req.body || {})
+  ok(res, result)
+})
+
+app.post('/api/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15, key: 'quote' }), requireAuth, async (req, res) => {
   const body = req.body || {}
   const customerName = str(body.customerName, { field: 'Nama lengkap', min: 2, max: 100, required: true })
   const customerPhone = phone(body.customerPhone, { field: 'Nomor WhatsApp' })
@@ -214,13 +398,24 @@ app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15
     const product = await db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(productId)
     if (!product) throw new HttpError(422, `Produk #${productId} tidak tersedia.`)
     if (qty < product.min_order) throw new HttpError(422, `Jumlah minimum untuk ${product.name} adalah ${product.min_order} ${product.unit}.`)
-    products.push({ product, qty })
+    const prices = normalizePrices(product)
+    products.push({ product, qty, productPrice: prices.productPrice, servicePrice: prices.servicePrice })
   }
 
-  const subtotal = Math.round(products.reduce((s, it) => s + it.product.price * it.qty, 0))
+  const defaultProductSubtotal = Math.round(products.reduce((s, it) => s + it.productPrice * it.qty, 0))
+  const defaultServiceSubtotal = Math.round(products.reduce((s, it) => s + it.servicePrice * it.qty, 0))
+  let productSubtotal = defaultProductSubtotal
+  let serviceSubtotal = defaultServiceSubtotal
+  if (body.customProductTotal !== undefined && body.customProductTotal !== null && body.customProductTotal !== '') {
+    productSubtotal = Math.round(num(body.customProductTotal, { field: 'Penyesuaian harga produk', min: 0, max: 1e15 }))
+  }
+  if (body.customServiceTotal !== undefined && body.customServiceTotal !== null && body.customServiceTotal !== '') {
+    serviceSubtotal = Math.round(num(body.customServiceTotal, { field: 'Penyesuaian harga jasa', min: 0, max: 1e15 }))
+  }
+  const subtotal = productSubtotal + serviceSubtotal
   const discount = 0
   const discountPercent = 0
-  const taxRate = 11
+  const taxRate = TAX_RATE
   const taxAmount = Math.round(subtotal * taxRate / 100)
   const total = subtotal + taxAmount
 
@@ -230,6 +425,9 @@ app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15
   const interest = products.slice(0, 2).map(p => p.product.name).join(', ') + (products.length > 2 ? ` +${products.length - 2} lainnya` : '')
   const leadMessage = `Permintaan quotation ${number} untuk proyek "${projectName}". Item: ${products.map(p => `${p.product.name} (${p.qty} ${p.product.unit})`).join(', ')}.`
   const code = await nextLeadCode()
+  const aiAnalysis = body.aiAnalysis && typeof body.aiAnalysis === 'object'
+    ? JSON.stringify(body.aiAnalysis).slice(0, 20000)
+    : ''
 
   const leadRes = await db.prepare(`INSERT INTO leads
     (code, name, email, phone, company, message, source, status, product_interest, budget)
@@ -240,32 +438,58 @@ app.post('/api/public/quotations', rateLimit({ windowMs: 60 * 60 * 1000, max: 15
 
   const quoteRes = await db.prepare(`INSERT INTO quotations
     (number, token, lead_id, user_id, customer_name, customer_email, customer_phone, customer_company,
-     project_name, project_location, notes, subtotal, discount, discount_percent, tax_rate, tax_amount, total, status, valid_until)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Sent', ?)`).run(
+     project_name, project_location, notes, subtotal, product_subtotal, service_subtotal,
+     default_product_subtotal, default_service_subtotal,
+     discount, discount_percent, tax_rate, tax_amount, total, ai_analysis, status, valid_until)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Sent', ?)`).run(
     number, token, leadId, req.user.id, customerName, customerEmail, customerPhone, customerCompany,
-    projectName, projectLocation, notes, subtotal, discount, discountPercent, taxRate, taxAmount, total, validUntil
+    projectName, projectLocation, notes, subtotal, productSubtotal, serviceSubtotal,
+    defaultProductSubtotal, defaultServiceSubtotal,
+    discount, discountPercent, taxRate, taxAmount, total, aiAnalysis, validUntil
   )
   const quoteId = Number(quoteRes.lastInsertRowid)
-  const insItem = await db.prepare('INSERT INTO quotation_items (quotation_id, product_id, name, sku, unit, price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-  for (const { product, qty } of products) {
-    insItem.run(quoteId, product.id, product.name, product.sku, product.unit, product.price, qty, Math.round(product.price * qty))
+
+  // Alokasikan penyesuaian harga proporsional ke tiap baris agar snapshot item
+  // dan laporan penjualan tetap konsisten dengan subtotal quotation.
+  const allocate = (items, key, defaultTotal, finalTotal) => {
+    if (items.length === 0) return
+    const factor = defaultTotal > 0 ? finalTotal / defaultTotal : 0
+    let allocated = 0
+    items.forEach((it, idx) => {
+      if (idx === items.length - 1) it[key] = Math.max(0, Math.round(finalTotal) - allocated)
+      else {
+        it[key] = Math.round(it[key] * factor)
+        allocated += it[key]
+      }
+    })
   }
-  await addFollowup(leadId, 'Quotation', `Quotation ${number} dibuat otomatis dari Estimator RAB. Total ${total.toLocaleString('id-ID')}.`, 'Sistem')
+  const rows = products.map(({ product, qty, productPrice, servicePrice }) => {
+    const p = normalizePrices(product)
+    return {
+      product, qty, productPrice: p.productPrice, servicePrice: p.servicePrice,
+      productTotal: Math.round(p.productPrice * qty),
+      serviceTotal: Math.round(p.servicePrice * qty),
+    }
+  })
+  allocate(rows, 'productTotal', defaultProductSubtotal, productSubtotal)
+  allocate(rows, 'serviceTotal', defaultServiceSubtotal, serviceSubtotal)
+  for (const it of rows) it.lineTotal = it.productTotal + it.serviceTotal
 
-  const quote = await getQuoteByToken(token)
-  ok(res, { quotation: quote, leadCode: code, publicUrl: `/quotation/${token}` }, 201)
-})
+  const insItem = db.prepare(`INSERT INTO quotation_items
+    (quotation_id, product_id, name, sku, category, unit, price, product_price, service_price, qty, product_total, service_total, line_total)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  for (const it of rows) {
+    await insItem.run(quoteId, it.product.id, it.product.name, it.product.sku, it.product.category, it.product.unit,
+      it.productPrice + it.servicePrice, it.productPrice, it.servicePrice, it.qty, it.productTotal, it.serviceTotal, it.lineTotal)
+  }
+  const adjustmentNote = (productSubtotal !== defaultProductSubtotal || serviceSubtotal !== defaultServiceSubtotal)
+    ? ` Penyesuaian harga: produk ${defaultProductSubtotal.toLocaleString('id-ID')} → ${productSubtotal.toLocaleString('id-ID')}, jasa ${defaultServiceSubtotal.toLocaleString('id-ID')} → ${serviceSubtotal.toLocaleString('id-ID')}.`
+    : ''
+  const aiNote = body.aiAnalysis?.mode === 'ai' ? ' RAB disusun dengan analisis gambar AI.' : body.aiAnalysis?.mode === 'simulation' ? ' RAB disusun dengan simulasi template (AI belum terhubung).' : ''
+  await addFollowup(leadId, 'Quotation', `Quotation ${number} dibuat otomatis dari Estimator RAB. Total ${total.toLocaleString('id-ID')}.${adjustmentNote}${aiNote}`, 'Sistem')
 
-app.get('/api/public/quotations/:token', async (req, res) => {
-  const quote = await getQuoteByToken(req.params.token)
-  if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
-  ok(res, { quotation: quote })
-})
-
-app.get('/api/public/quotations/:token/pdf', async (req, res) => {
-  const quote = await getQuoteByToken(req.params.token)
-  if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
-  streamQuotationPdf(res, quote, quote.items)
+  const quote = await getQuoteById(quoteId)
+  ok(res, { quotation: quote, leadCode: code }, 201)
 })
 
 // ---------------------------------------------------------------- AUTH
@@ -318,9 +542,14 @@ admin.get('/summary', async (req, res) => {
   for (const row of await db.prepare('SELECT status, COUNT(*)::int AS c FROM leads GROUP BY status').all()) counts[row.status] = row.c
   const totalLeads = Object.values(counts).reduce((a, b) => a + b, 0)
   const newThisMonth = (await db.prepare("SELECT COUNT(*)::int AS c FROM leads WHERE to_char(created_at, 'YYYY-MM') = to_char(NOW(), 'YYYY-MM')").get()).c
-  const pipelineValue = (await db.prepare("SELECT COALESCE(SUM(budget),0)::float8 AS v FROM leads WHERE status IN ('New Lead','Contacted','Quotation Sent')").get()).v
-  const wonValue = (await db.prepare("SELECT COALESCE(SUM(total),0)::float8 AS v FROM quotations WHERE status = 'Accepted'").get()).v +
-    (await db.prepare("SELECT COALESCE(SUM(total),0)::float8 AS v FROM quotations WHERE lead_id IN (SELECT id FROM leads WHERE status = 'Deal') AND status != 'Accepted'").get()).v
+  const pipeline = await computePipeline()
+  const pipelineValue = pipeline.total
+  const acceptedValue = (await db.prepare("SELECT COALESCE(SUM(total),0)::float8 AS v FROM quotations WHERE status = 'Accepted'").get()).v
+  const dealWithoutAccepted = (await db.prepare(`SELECT COALESCE(SUM(l.budget),0)::float8 AS v FROM leads l
+    WHERE l.status = 'Deal' AND NOT EXISTS (SELECT 1 FROM quotations q WHERE q.lead_id = l.id AND q.status = 'Accepted')`).get()).v
+  const wonValue = acceptedValue + dealWithoutAccepted
+  const milestone = await computeMilestoneSummary()
+  const orderMilestone = await computeOrderMilestoneSummary()
   const quotationCounts = Object.fromEntries(QUOTE_STATUSES.map(s => [s, 0]))
   for (const row of await db.prepare('SELECT status, COUNT(*)::int AS c FROM quotations GROUP BY status').all()) quotationCounts[row.status] = row.c
   const recentLeads = await db.prepare('SELECT * FROM leads ORDER BY created_at DESC, id DESC LIMIT 6').all()
@@ -336,9 +565,11 @@ admin.get('/summary', async (req, res) => {
   const quotationTotal = (await db.prepare('SELECT COUNT(*)::int AS c FROM quotations').get()).c
 
   ok(res, {
-    leads: { total: totalLeads, byStatus: counts, newThisMonth, pipelineValue, wonValue },
+    leads: { total: totalLeads, byStatus: counts, newThisMonth, pipelineValue, pipeline, wonValue },
     quotations: { total: quotationTotal, byStatus: quotationCounts },
     catalog: { products: productCount, projects: projectCount },
+    milestones: milestone.summary,
+    orderMilestones: orderMilestone.summary,
     recentLeads, recentFollowups, monthly,
   })
 })
@@ -381,7 +612,7 @@ admin.get('/leads/:id', async (req, res) => {
   const lead = await db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)
   if (!lead) throw new HttpError(404, 'Lead tidak ditemukan.')
   lead.followups = await db.prepare('SELECT * FROM followups WHERE lead_id = ? ORDER BY created_at DESC, id DESC').all(lead.id)
-  lead.quotations = await db.prepare('SELECT id, number, token, total, status, created_at, project_name FROM quotations WHERE lead_id = ? ORDER BY id DESC').all(lead.id)
+  lead.quotations = await db.prepare('SELECT id, number, total, status, created_at, project_name FROM quotations WHERE lead_id = ? ORDER BY id DESC').all(lead.id)
   ok(res, { lead })
 })
 
@@ -415,6 +646,123 @@ admin.post('/leads/:id/followups', async (req, res) => {
   ok(res, { followups, message: 'Follow-up tersimpan.' }, 201)
 })
 
+admin.get('/reports/pipeline', async (req, res) => {
+  const pipeline = await computePipeline()
+  ok(res, { pipeline })
+})
+
+admin.get('/reports/sales', async (req, res) => {
+  const start = str(req.query.start, { field: 'Tanggal mulai', max: 10 })
+  const end = str(req.query.end, { field: 'Tanggal akhir', max: 10 })
+  const category = str(req.query.category, { field: 'Kategori', max: 30 })
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/
+  const isValidDate = (value) => {
+    if (!dateRe.test(value)) return false
+    const parsed = new Date(`${value}T00:00:00Z`)
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+  }
+  if (start && !isValidDate(start)) throw new HttpError(422, 'Tanggal mulai tidak valid (format YYYY-MM-DD).')
+  if (end && !isValidDate(end)) throw new HttpError(422, 'Tanggal akhir tidak valid (format YYYY-MM-DD).')
+  if (start && end && start > end) throw new HttpError(422, 'Tanggal mulai tidak boleh setelah tanggal akhir.')
+  if (category && !PRODUCT_CATEGORIES.includes(category)) throw new HttpError(422, 'Kategori tidak valid.')
+  const tzRaw = req.query.tzOffset !== undefined ? Number(req.query.tzOffset) : 0
+  const tzOffset = Number.isFinite(tzRaw) ? Math.max(-840, Math.min(840, tzRaw)) : 0
+  const toUtcIso = (dateStr, addDay = 0) => new Date(Date.parse(`${dateStr}T00:00:00Z`) + tzOffset * 60000 + addDay * 86400000).toISOString()
+
+  const where = ["q.status = 'Accepted'"]
+  const params = []
+  if (start) { where.push('q.created_at >= ?::timestamptz'); params.push(toUtcIso(start)) }
+  if (end) { where.push('q.created_at < ?::timestamptz'); params.push(toUtcIso(end, 1)) }
+  if (category) { where.push('qi.category = ?'); params.push(category) }
+  const whereSql = 'WHERE ' + where.join(' AND ')
+
+  const rows = await db.prepare(`SELECT qi.product_id, qi.name, qi.sku, qi.category, qi.unit,
+      COALESCE(SUM(qi.qty), 0)::float8 AS qty_sold,
+      COALESCE(SUM(qi.line_total), 0)::float8 AS total_sales,
+      COUNT(DISTINCT q.id)::int AS transactions,
+      (CASE WHEN SUM(qi.qty) > 0 THEN SUM(qi.line_total) / SUM(qi.qty) ELSE 0 END)::float8 AS avg_unit_price
+    FROM quotations q JOIN quotation_items qi ON qi.quotation_id = q.id
+    ${whereSql}
+    GROUP BY qi.product_id, qi.name, qi.sku, qi.category, qi.unit
+    ORDER BY total_sales DESC, qty_sold DESC, qi.name ASC`).all(...params)
+
+  const summaryWhere = ["q.status = 'Accepted'"]
+  const summaryParams = []
+  if (start) { summaryWhere.push('q.created_at >= ?::timestamptz'); summaryParams.push(toUtcIso(start)) }
+  if (end) { summaryWhere.push('q.created_at < ?::timestamptz'); summaryParams.push(toUtcIso(end, 1)) }
+  const summaryRow = await db.prepare(`SELECT COUNT(DISTINCT q.id)::int AS transactions,
+      COALESCE(SUM(q.total), 0)::float8 AS quotation_total,
+      COALESCE(SUM(q.subtotal), 0)::float8 AS subtotal_total
+    FROM quotations q WHERE ${summaryWhere.join(' AND ')}`).get(...summaryParams)
+
+  const items = rows.map((row, index) => ({ ...row, rank: index + 1 }))
+  const totalRevenue = rows.reduce((s, r) => s + (Number(r.total_sales) || 0), 0)
+  const totalUnits = rows.reduce((s, r) => s + (Number(r.qty_sold) || 0), 0)
+  const transactions = summaryRow?.transactions || 0
+  const topProduct = items[0] || null
+  const byCategory = {}
+  for (const r of rows) {
+    const key = r.category || 'material'
+    if (!byCategory[key]) byCategory[key] = { category: key, qty: 0, total: 0, products: 0 }
+    byCategory[key].qty += Number(r.qty_sold) || 0
+    byCategory[key].total += Number(r.total_sales) || 0
+    byCategory[key].products += 1
+  }
+  ok(res, {
+    items,
+    total: items.length,
+    summary: {
+      totalRevenue,
+      totalUnits,
+      transactions,
+      productsSold: items.length,
+      topProduct,
+      avgTransaction: transactions > 0 ? totalRevenue / transactions : 0,
+      subtotalTotal: Number(summaryRow?.subtotal_total) || 0,
+    },
+    byCategory: Object.values(byCategory),
+    filters: { start: start || null, end: end || null, category: category || null },
+    period: {
+      start: start || null,
+      end: end || null,
+      label: start && end ? `${start} s.d. ${end}` : start ? `Sejak ${start}` : end ? `Hingga ${end}` : 'Semua periode',
+    },
+    criteria: 'Transaksi penjualan aktual = quotation berstatus Accepted (disetujui klien).',
+  })
+})
+
+admin.get('/milestones', async (req, res) => {
+  const projectId = req.query.projectId ? num(req.query.projectId, { field: 'ID proyek', min: 1 }) : null
+  const data = await computeMilestoneSummary()
+  if (projectId) {
+    const project = data.projects.find((p) => p.id === projectId)
+    if (!project) throw new HttpError(404, 'Proyek tidak ditemukan.')
+    return ok(res, { project, summary: data.summary })
+  }
+  ok(res, data)
+})
+
+admin.patch('/milestones/:id', async (req, res) => {
+  const updatedRaw = await applyMilestoneUpdate('project_milestones', 'project_id', req.params.id, req.body || {})
+  const data = await computeMilestoneSummary()
+  const project = data.projects.find((p) => p.id === updatedRaw.project_id)
+  const updated = project?.milestones.find((m) => m.id === updatedRaw.id) || null
+  ok(res, { milestone: updated, project, summary: data.summary, message: `Progress "${updatedRaw.name}" diperbarui menjadi ${updatedRaw.progress}% (${updatedRaw.status}).` })
+})
+
+admin.get('/order-milestones', async (req, res) => {
+  const data = await computeOrderMilestoneSummary()
+  ok(res, data)
+})
+
+admin.patch('/quotation-milestones/:id', async (req, res) => {
+  const updatedRaw = await applyMilestoneUpdate('quotation_milestones', 'quotation_id', req.params.id, req.body || {})
+  const data = await computeOrderMilestoneSummary()
+  const order = data.orders.find((o) => o.id === updatedRaw.quotation_id)
+  const updated = order?.milestones.find((m) => m.id === updatedRaw.id) || null
+  ok(res, { milestone: updated, order, summary: data.summary, message: `Progress "${updatedRaw.name}" diperbarui menjadi ${updatedRaw.progress}% (${updatedRaw.status}).` })
+})
+
 admin.get('/products', async (req, res) => {
   const search = str(req.query.search, { field: 'Pencarian', max: 80 })
   const category = str(req.query.category, { field: 'Kategori', max: 30 })
@@ -436,7 +784,17 @@ function validateProduct(body) {
   const subcategory = str(body.subcategory, { field: 'Subkategori', max: 80 }) || 'Umum'
   const shortDesc = str(body.shortDesc, { field: 'Deskripsi singkat', min: 10, max: 240, required: true })
   const description = str(body.description, { field: 'Deskripsi', max: 4000 }) || shortDesc
-  const price = num(body.price, { field: 'Harga', min: 0, max: 1e14 })
+  let productPrice
+  let servicePrice
+  if (body.productPrice !== undefined || body.servicePrice !== undefined) {
+    productPrice = num(body.productPrice, { field: 'Harga produk', min: 0, max: 1e14, required: false, fallback: 0 })
+    servicePrice = num(body.servicePrice, { field: 'Harga jasa', min: 0, max: 1e14, required: false, fallback: 0 })
+  } else {
+    const legacyPrice = num(body.price, { field: 'Harga', min: 0, max: 1e14 })
+    productPrice = category === 'jasa' ? 0 : legacyPrice
+    servicePrice = category === 'jasa' ? legacyPrice : 0
+  }
+  const price = productPrice + servicePrice
   const unit = str(body.unit, { field: 'Satuan', min: 1, max: 24, required: true })
   const minOrder = num(body.minOrder, { field: 'Minimum order', min: 1, max: 100000, required: false, fallback: 1 })
   const specs = parseJsonArray(body.specs, []).map(s => {
@@ -455,7 +813,7 @@ function validateProduct(body) {
   const active = body.active === undefined ? 1 : body.active ? 1 : 0
   const sku = str(body.sku, { field: 'SKU', max: 40 }).toUpperCase() || 'SKU-' + Date.now()
   const slug = slugify(body.slug || name) || 'produk-' + Date.now()
-  return { name, category, subcategory, shortDesc, description, price, unit, minOrder, specs, bom, imageUrl, featured, active, sku, slug }
+  return { name, category, subcategory, shortDesc, description, price, productPrice, servicePrice, unit, minOrder, specs, bom, imageUrl, featured, active, sku, slug }
 }
 
 admin.post('/products', async (req, res) => {
@@ -463,9 +821,9 @@ admin.post('/products', async (req, res) => {
   if (await db.prepare('SELECT 1 FROM products WHERE sku = ?').get(p.sku)) throw new HttpError(409, 'SKU sudah digunakan.')
   if (await db.prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) throw new HttpError(409, 'Slug sudah digunakan.')
   const result = await db.prepare(`INSERT INTO products
-    (slug, sku, name, category, subcategory, short_desc, description, price, unit, min_order, specs, bom, image_url, featured, active)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.unit,
+    (slug, sku, name, category, subcategory, short_desc, description, price, product_price, service_price, unit, min_order, specs, bom, image_url, featured, active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.productPrice, p.servicePrice, p.unit,
     p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), p.imageUrl, p.featured, p.active
   )
   ok(res, { product: mapProduct(await db.prepare('SELECT * FROM products WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
@@ -481,8 +839,8 @@ admin.put('/products/:id', async (req, res) => {
   if (await db.prepare('SELECT 1 FROM products WHERE sku = ? AND id != ?').get(p.sku, existing.id)) throw new HttpError(409, 'SKU sudah digunakan produk lain.')
   if (await db.prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, existing.id)) throw new HttpError(409, 'Slug sudah digunakan produk lain.')
   await db.prepare(`UPDATE products SET slug=?, sku=?, name=?, category=?, subcategory=?, short_desc=?, description=?,
-    price=?, unit=?, min_order=?, specs=?, bom=?, image_url=?, featured=?, active=?, updated_at=datetime('now') WHERE id=?`).run(
-    p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.unit,
+    price=?, product_price=?, service_price=?, unit=?, min_order=?, specs=?, bom=?, image_url=?, featured=?, active=?, updated_at=datetime('now') WHERE id=?`).run(
+    p.slug, p.sku, p.name, p.category, p.subcategory, p.shortDesc, p.description, p.price, p.productPrice, p.servicePrice, p.unit,
     p.minOrder, JSON.stringify(p.specs), JSON.stringify(p.bom), p.imageUrl, p.featured, p.active, existing.id
   )
   ok(res, { product: mapProduct(await db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id)) })
@@ -522,7 +880,9 @@ admin.post('/projects', async (req, res) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     p.slug, p.title, p.client, p.location, p.year, p.category, p.description, JSON.stringify(p.scope), p.imageUrl, p.featured
   )
-  ok(res, { project: mapProject(await db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(result.lastInsertRowid))) }, 201)
+  const projectId = Number(result.lastInsertRowid)
+  await ensureProjectMilestones({ id: projectId, category: p.category, year: p.year })
+  ok(res, { project: mapProject(await db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)) }, 201)
 })
 
 admin.put('/projects/:id', async (req, res) => {
@@ -571,6 +931,7 @@ admin.patch('/quotations/:id', async (req, res) => {
   if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
   const status = oneOf(req.body?.status, QUOTE_STATUSES, 'Status quotation')
   await db.prepare('UPDATE quotations SET status = ? WHERE id = ?').run(status, quote.id)
+  if (status === 'Accepted') await ensureQuotationMilestones(quote.id)
   if (quote.lead_id) {
     if (status === 'Accepted') {
       await db.prepare("UPDATE leads SET status = 'Deal', updated_at = datetime('now') WHERE id = ? AND status != 'Cancelled'").run(quote.lead_id)
@@ -610,12 +971,81 @@ account.get('/summary', async (req, res) => {
 })
 
 account.get('/quotations', async (req, res) => {
-  const items = await db.prepare(`SELECT id, number, token, project_name, project_location, subtotal, tax_amount, total, status, valid_until, created_at
+  const items = await db.prepare(`SELECT id, number, project_name, project_location, subtotal, product_subtotal, service_subtotal,
+      tax_amount, total, status, valid_until, created_at
     FROM quotations WHERE user_id = ? ORDER BY id DESC`).all(req.user.id)
   ok(res, { items, total: items.length })
 })
 
+account.get('/progress', async (req, res) => {
+  const data = await computeOrderMilestoneSummary(req.user.id)
+  const priority = { 'In Progress': 0, Delayed: 1, 'Not Started': 2, Completed: 3 }
+  const orders = [...data.orders]
+    .sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9) || b.progress - a.progress || b.id - a.id)
+    .map((o) => ({
+      id: o.id,
+      number: o.number,
+      title: o.project_name || `Pesanan ${o.number}`,
+      location: o.project_location || '',
+      total: o.total,
+      created_at: o.created_at,
+      progress: o.progress,
+      status: o.status,
+      byStatus: o.byStatus,
+      milestoneCount: o.milestoneCount,
+      milestones: o.milestones.map((m) => ({
+        id: m.id, seq: m.seq, name: m.name, description: m.description, weight: m.weight,
+        status: m.status, progress: m.progress,
+        planned_start: m.planned_start, planned_end: m.planned_end,
+        actual_start: m.actual_start, actual_end: m.actual_end,
+      })),
+    }))
+  ok(res, { summary: data.summary, orders })
+})
+
+account.get('/quotations/:id', async (req, res) => {
+  const quote = await getQuoteById(req.params.id)
+  if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
+  if (quote.user_id !== req.user.id && req.user.role !== 'admin') throw new HttpError(403, 'Anda tidak memiliki akses ke quotation ini.')
+  ok(res, { quotation: quote })
+})
+
+account.get('/quotations/:id/pdf', async (req, res) => {
+  const quote = await getQuoteById(req.params.id)
+  if (!quote) throw new HttpError(404, 'Quotation tidak ditemukan.')
+  if (quote.user_id !== req.user.id && req.user.role !== 'admin') throw new HttpError(403, 'Anda tidak memiliki akses ke quotation ini.')
+  streamQuotationPdf(res, quote, quote.items)
+})
+
 app.use('/api/account', account)
+
+// Express 4 does not forward rejected promises from async handlers to the error
+// middleware, which would crash Node on an unhandled rejection. Wrap them.
+function wrapAsyncHandler(fn) {
+  if (fn._asyncWrapped) return fn
+  const wrapped = (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next)
+  }
+  wrapped._asyncWrapped = true
+  return wrapped
+}
+
+function wrapAsyncRouter(router) {
+  if (!router || !Array.isArray(router.stack)) return
+  for (const layer of router.stack) {
+    if (layer.route) {
+      for (const routeLayer of layer.route.stack) {
+        if (typeof routeLayer.handle === 'function' && routeLayer.handle.constructor.name === 'AsyncFunction') {
+          routeLayer.handle = wrapAsyncHandler(routeLayer.handle)
+        }
+      }
+    } else if (typeof layer.handle === 'function' && Array.isArray(layer.handle.stack)) {
+      wrapAsyncRouter(layer.handle)
+    }
+  }
+}
+
+wrapAsyncRouter(app._router)
 
 // ---------------------------------------------------------------- STATIC + ERRORS
 
@@ -634,6 +1064,7 @@ app.use((err, req, res, next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, details: err.details })
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format JSON tidak valid.' })
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Data terlalu besar.' })
+  if (err?.status >= 400 && err?.status < 600 && err?.message) return res.status(err.status).json({ error: err.message })
   console.error('[API ERROR]', err)
   res.status(500).json({ error: 'Terjadi kesalahan pada server. Silakan coba lagi.' })
 })

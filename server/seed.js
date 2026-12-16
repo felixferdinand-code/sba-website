@@ -395,9 +395,10 @@ export async function seedIfEmpty() {
   if (productCount === 0) {
     const rows = products.map((p) => [
       p.sku, p.slug, p.name, p.category, p.subcategory, p.short_desc, p.description,
-      p.price, p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []), p.image_url, p.featured,
+      p.price, p.category === 'jasa' ? 0 : p.price, p.category === 'jasa' ? p.price : 0,
+      p.unit, p.min_order, JSON.stringify(p.specs), JSON.stringify(BOM[p.sku] || []), p.image_url, p.featured,
     ])
-    const q = buildInsert('products', ['sku', 'slug', 'name', 'category', 'subcategory', 'short_desc', 'description', 'price', 'unit', 'min_order', 'specs', 'bom', 'image_url', 'featured'], rows)
+    const q = buildInsert('products', ['sku', 'slug', 'name', 'category', 'subcategory', 'short_desc', 'description', 'price', 'product_price', 'service_price', 'unit', 'min_order', 'specs', 'bom', 'image_url', 'featured'], rows)
     await pool.query(q.text, q.values)
   }
 
@@ -454,21 +455,32 @@ export async function seedIfEmpty() {
       { p: p2, qty: 72 },
     ]
     const subtotal = items.reduce((s, it) => s + it.p.price * it.qty, 0)
+    const productSubtotal = items.reduce((s, it) => s + (it.p.category === 'jasa' ? 0 : it.p.price) * it.qty, 0)
+    const serviceSubtotal = items.reduce((s, it) => s + (it.p.category === 'jasa' ? it.p.price : 0) * it.qty, 0)
     const taxRate = 11
     const taxAmount = Math.round(subtotal * taxRate / 100)
     const total = subtotal + taxAmount
     const validUntil = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
     const result = await db.prepare(`INSERT INTO quotations
       (number, token, lead_id, customer_name, customer_email, customer_phone, customer_company,
-       project_name, project_location, notes, subtotal, discount, discount_percent, tax_rate, tax_amount, total, status, valid_until, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'Sent', ?, ?)`).run(
+       project_name, project_location, notes, subtotal, product_subtotal, service_subtotal,
+       default_product_subtotal, default_service_subtotal,
+       discount, discount_percent, tax_rate, tax_amount, total, status, valid_until, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'Sent', ?, ?)`).run(
       'QUO-2026-0001', 'demo-quotation-token-rina', rina?.id ?? null, 'Rina Wijaya', 'rina.w@mail.com',
       '081298765432', '', 'Pembangunan 2 Unit Apple Cabin', 'Bogor, Jawa Barat',
-      'Harga sudah termasuk instalasi dasar. Belum termasuk pekerjaan pondasi dan sertifikasi.', subtotal, taxRate, taxAmount, total, validUntil, new Date(Date.now() - 3 * 86400000)
+      'Harga sudah termasuk instalasi dasar. Belum termasuk pekerjaan pondasi dan sertifikasi.',
+      subtotal, productSubtotal, serviceSubtotal, productSubtotal, serviceSubtotal,
+      taxRate, taxAmount, total, validUntil, new Date(Date.now() - 3 * 86400000)
     )
     const qid = Number(result.lastInsertRowid)
-    const rowItems = items.map((it) => [qid, it.p.id, it.p.name, it.p.sku, it.p.unit, it.p.price, it.qty, it.p.price * it.qty])
-    const q = buildInsert('quotation_items', ['quotation_id', 'product_id', 'name', 'sku', 'unit', 'price', 'qty', 'line_total'], rowItems)
+    const rowItems = items.map((it) => {
+      const productPrice = it.p.category === 'jasa' ? 0 : it.p.price
+      const servicePrice = it.p.category === 'jasa' ? it.p.price : 0
+      return [qid, it.p.id, it.p.name, it.p.sku, it.p.category, it.p.unit, it.p.price, productPrice, servicePrice,
+        it.qty, productPrice * it.qty, servicePrice * it.qty, it.p.price * it.qty]
+    })
+    const q = buildInsert('quotation_items', ['quotation_id', 'product_id', 'name', 'sku', 'category', 'unit', 'price', 'product_price', 'service_price', 'qty', 'product_total', 'service_total', 'line_total'], rowItems)
     await pool.query(q.text, q.values)
   }
 }

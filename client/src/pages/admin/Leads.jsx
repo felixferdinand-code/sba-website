@@ -328,7 +328,7 @@ export default function Leads() {
                           </div>
                           <div className="quote-link-actions">
                             <StatusBadge status={q.status} dot={false} />
-                            <Link to={`/quotation/${q.token}`} target="_blank" className="icon-btn" title="Buka quotation"><FileText size={16} /></Link>
+                            <Link to={`/admin/quotations/${q.id}`} className="icon-btn" title="Buka quotation"><FileText size={16} /></Link>
                           </div>
                         </div>
                       ))}

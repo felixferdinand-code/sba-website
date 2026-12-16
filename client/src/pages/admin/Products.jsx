@@ -8,17 +8,21 @@ import { CATEGORY_LABEL, idr } from '../../lib/format'
 import { useToast } from '../../context/ToastContext'
 
 const EMPTY = {
-  name: '', sku: '', category: 'material', subcategory: '', price: '', unit: '', minOrder: '1',
+  name: '', sku: '', category: 'material', subcategory: '', productPrice: '', servicePrice: '', unit: '', minOrder: '1',
   shortDesc: '', description: '', imageUrl: '', featured: false, active: true, specs: [{ k: '', v: '' }],
 }
 
 function toPayload(p, overrides = {}) {
+  const productPrice = Number(p.product_price ?? p.productPrice) || 0
+  const servicePrice = Number(p.service_price ?? p.servicePrice) || 0
   return {
     name: p.name,
     sku: p.sku,
     category: p.category,
     subcategory: p.subcategory,
-    price: Number(p.price) || 0,
+    price: productPrice + servicePrice,
+    productPrice: productPrice || (p.category === 'jasa' ? 0 : Number(p.price) || 0),
+    servicePrice: servicePrice || (p.category === 'jasa' ? Number(p.price) || 0 : 0),
     unit: p.unit,
     minOrder: Number(p.min_order ?? p.minOrder) || 1,
     shortDesc: p.short_desc ?? p.shortDesc,
@@ -67,7 +71,8 @@ export default function AdminProducts() {
       sku: p.sku,
       category: p.category,
       subcategory: p.subcategory,
-      price: String(p.price),
+      productPrice: String(p.category === 'jasa' ? 0 : (p.product_price ?? p.price)),
+      servicePrice: String(p.category === 'jasa' ? p.price : (p.service_price ?? 0)),
       unit: p.unit,
       minOrder: String(p.min_order),
       shortDesc: p.short_desc,
@@ -97,17 +102,22 @@ export default function AdminProducts() {
     if (!form.sku.trim()) err.sku = 'SKU wajib diisi.'
     if (!form.subcategory.trim()) err.subcategory = 'Subkategori wajib diisi.'
     if (!form.unit.trim()) err.unit = 'Satuan wajib diisi.'
-    if (Number(form.price) < 0 || form.price === '') err.price = 'Harga wajib diisi.'
+    if (form.productPrice === '' && form.servicePrice === '') err.productPrice = 'Isi harga produk atau harga jasa.'
+    if (Number(form.productPrice) < 0 || Number(form.servicePrice) < 0) err.productPrice = 'Harga tidak boleh negatif.'
     if (form.shortDesc.trim().length < 10) err.shortDesc = 'Deskripsi singkat minimal 10 karakter.'
     if (form.imageUrl && !/^(https?:\/\/|\/)/.test(form.imageUrl)) err.imageUrl = 'URL gambar tidak valid.'
     setErrors(err)
     if (Object.keys(err).length) return
     setSaving(true)
     try {
+      const productPrice = Number(form.productPrice) || 0
+      const servicePrice = Number(form.servicePrice) || 0
       const payload = {
         ...form,
         sku: form.sku.trim().toUpperCase(),
-        price: Number(form.price) || 0,
+        price: productPrice + servicePrice,
+        productPrice,
+        servicePrice,
         minOrder: Number(form.minOrder) || 1,
         specs: form.specs.filter((s) => s.k && s.v).map((s) => [s.k, s.v]),
       }
@@ -184,7 +194,8 @@ export default function AdminProducts() {
                 <tr>
                   <th>Produk</th>
                   <th>Kategori</th>
-                  <th className="num">Harga</th>
+                  <th className="num">Harga produk</th>
+                  <th className="num">Harga jasa</th>
                   <th>Min. order</th>
                   <th>Status</th>
                   <th>Unggulan</th>
@@ -201,7 +212,8 @@ export default function AdminProducts() {
                       </div>
                     </td>
                     <td><span className="table-interest">{CATEGORY_LABEL[p.category]}<small>{p.subcategory}</small></span></td>
-                    <td className="num">{idr(p.price)}</td>
+                    <td className="num">{idr(p.product_price)}</td>
+                    <td className="num">{idr(p.service_price)}</td>
                     <td>{p.min_order} {p.unit}</td>
                     <td>
                       <button className={`toggle ${p.active ? 'is-on' : ''}`} onClick={() => toggleActive(p)} role="switch" aria-checked={p.active} aria-label={`Aktifkan ${p.name}`}>
@@ -260,10 +272,15 @@ export default function AdminProducts() {
             <input value={form.subcategory} onChange={(e) => set('subcategory', e.target.value)} placeholder="Semen & Mortar" />
             {errors.subcategory && <em>{errors.subcategory}</em>}
           </label>
-          <label className={`field ${errors.price ? 'has-error' : ''}`}>
-            <span>Harga (Rp) <b>*</b></span>
-            <input type="number" min="0" value={form.price} onChange={(e) => set('price', e.target.value)} placeholder="68000" />
-            {errors.price && <em>{errors.price}</em>}
+          <label className={`field ${errors.productPrice ? 'has-error' : ''}`}>
+            <span>Harga produk per {form.unit || 'satuan'} (Rp)</span>
+            <input type="number" min="0" value={form.productPrice} onChange={(e) => set('productPrice', e.target.value)} placeholder="68000" />
+            {errors.productPrice && <em>{errors.productPrice}</em>}
+          </label>
+          <label className={`field ${errors.servicePrice ? 'has-error' : ''}`}>
+            <span>Harga jasa per {form.unit || 'satuan'} (Rp)</span>
+            <input type="number" min="0" value={form.servicePrice} onChange={(e) => set('servicePrice', e.target.value)} placeholder="0" />
+            <em>Harga produk dan jasa dihitung terpisah; total satuan = jumlah keduanya.</em>
           </label>
           <label className={`field ${errors.unit ? 'has-error' : ''}`}>
             <span>Satuan <b>*</b></span>
