@@ -21,6 +21,13 @@ export default function Portfolio() {
     return category === 'Semua' ? data.items : data.items.filter((p) => p.category === category)
   }, [data, category])
 
+  const yearRange = useMemo(() => {
+    const years = [...new Set((data?.items || []).map((p) => Number(p.year)).filter(Boolean))].sort((a, b) => a - b)
+    if (years.length === 0) return '2022–2026'
+    if (years.length === 1) return String(years[0])
+    return `${years[0]}–${years[years.length - 1]}`
+  }, [data])
+
   return (
     <>
       <PageHeader
@@ -32,7 +39,7 @@ export default function Portfolio() {
         <div className="page-hero-stats">
           <div><strong>{loading ? '—' : data?.total ?? 0}</strong><span>Proyek terdokumentasi</span></div>
           <div><strong>{loading ? '—' : categories.length - 1}</strong><span>Kategori sektor</span></div>
-          <div><strong>2022–2026</strong><span>Rentang proyek terbaru</span></div>
+          <div><strong>{yearRange}</strong><span>Rentang proyek terbaru</span></div>
         </div>
       </PageHeader>
 
