@@ -38,11 +38,6 @@ const COLLECTION = [
 
 const SERVICES = [
   {
-    to: '/katalog?category=material',
-    title: 'Material Bangunan',
-    desc: 'Semen, baja, finishing, hingga MEP—dikurasi dari pemasok bersertifikat dengan harga yang dapat diverifikasi.',
-  },
-  {
     to: '/katalog?category=prefabrikasi',
     title: 'Prefabrikasi & Modular',
     desc: 'Apple Cabin, pod, dan ruang modular yang diproduksi presisi di pabrik untuk waktu pengerjaan yang lebih singkat.',
