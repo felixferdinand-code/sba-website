@@ -83,9 +83,9 @@ export default function Home() {
         </div>
         <div className="container hs-hero-foot">
           <div className="hs-hero-foot-items">
-            <span>Jakarta</span><span>Bandung</span><span>Surabaya</span>
+            <span>Bali</span>
           </div>
-          <span className="hs-hero-est">Est. 2012</span>
+          <span className="hs-hero-est">Est. 2018</span>
           <span className="hs-scroll">Gulir untuk menjelajah <i aria-hidden="true" /></span>
         </div>
       </section>
