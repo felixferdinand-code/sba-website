@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser'
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { db } from './db.js'
+import { db, ensureSchema } from './db.js'
 import { seedIfEmpty } from './seed.js'
 import { hashPassword, verifyPassword, randomToken } from './security.js'
 import { createSession, destroySession, currentUser, requireAuth, requireAdmin, originGuard, rateLimit } from './auth.js'
@@ -16,9 +16,25 @@ import { analyzePropertyImage, normalizePrices, TAX_RATE } from './ai.js'
 import { ensureAllProjectMilestones, ensureProjectMilestones, ensureQuotationMilestones, ensureAllQuotationMilestones, MILESTONE_STATUSES } from './milestones.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-await seedIfEmpty()
-await ensureAllProjectMilestones()
-await ensureAllQuotationMilestones()
+
+// Inisialisasi database dilakukan lazy saat request pertama agar kompatibel
+// dengan Vercel Serverless (tidak ada top-level await yang bisa mematikan function)
+// dan agar error konfigurasi bisa dikembalikan sebagai JSON yang jelas.
+let initPromise = null
+function ensureInitialized() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await ensureSchema()
+      await seedIfEmpty()
+      await ensureAllProjectMilestones()
+      await ensureAllQuotationMilestones()
+    })().catch((err) => {
+      initPromise = null
+      throw err
+    })
+  }
+  return initPromise
+}
 
 const app = express()
 app.set('trust proxy', 1)
@@ -26,6 +42,15 @@ app.disable('x-powered-by')
 app.use(express.json({ limit: '12mb' }))
 app.use(cookieParser())
 app.use(originGuard)
+
+app.use('/api', async (req, res, next) => {
+  try {
+    await ensureInitialized()
+    next()
+  } catch (err) {
+    next(err)
+  }
+})
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -1062,6 +1087,10 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak dite
 
 app.use((err, req, res, next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, details: err.details })
+  if (err?.code === 'DB_CONFIG') {
+    console.error('[DB CONFIG]', err.message)
+    return res.status(503).json({ error: 'Database belum dikonfigurasi di server. Atur environment variable Supabase (SUPABASE_DB_URL) di Vercel.' })
+  }
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format JSON tidak valid.' })
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Data terlalu besar.' })
   if (err?.status >= 400 && err?.status < 600 && err?.message) return res.status(err.status).json({ error: err.message })

@@ -8,15 +8,16 @@ dotenv.config({ path: path.join(__dirname, '..', '.env.local') })
 dotenv.config({ path: path.join(__dirname, '..', '.env') })
 
 const connectionString = process.env.SUPABASE_DB_URL || process.env.DATABASE_URL
-if (!connectionString) {
-  throw new Error('SUPABASE_DB_URL atau DATABASE_URL belum diatur. Salin .env.example menjadi .env.local lalu isi koneksi Supabase.')
-}
+export const dbConfigError = connectionString
+  ? null
+  : 'SUPABASE_DB_URL atau DATABASE_URL belum diatur di environment server.'
 
 const { Pool } = pg
 export const pool = new Pool({
-  connectionString,
-  ssl: { rejectUnauthorized: false },
-  max: Number(process.env.PG_POOL_MAX) || 5,
+  connectionString: connectionString || 'postgresql://localhost/postgres',
+  ssl: connectionString ? { rejectUnauthorized: false } : false,
+  // Serverless (Vercel) membuka banyak instance sekaligus; batasi koneksi per instance.
+  max: Number(process.env.PG_POOL_MAX) || (process.env.VERCEL ? 1 : 5),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 15000,
 })
@@ -285,11 +286,22 @@ CREATE INDEX IF NOT EXISTS idx_milestones_project ON project_milestones(project_
 CREATE INDEX IF NOT EXISTS idx_qmilestones_quotation ON quotation_milestones(quotation_id);
 `
 
-export async function ensureSchema() {
-  await pool.query(SCHEMA)
-}
+let schemaReady = null
 
-await ensureSchema()
+export async function ensureSchema() {
+  if (dbConfigError) {
+    const error = new Error(dbConfigError)
+    error.code = 'DB_CONFIG'
+    throw error
+  }
+  if (!schemaReady) {
+    schemaReady = pool.query(SCHEMA).catch((err) => {
+      schemaReady = null
+      throw err
+    })
+  }
+  await schemaReady
+}
 
 export { db }
 export default db
