@@ -563,7 +563,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .cart-row-qty input::-webkit-outer-spin-button, .cart-row-qty input::-webkit-inner-spin-button { -webkit-appearance: none; }
 .cart-row-total { min-width: 110px; text-align: right; font-size: 12px; font-weight: 700; color: var(--navy); }
 .form-submit-mobile { display: none; padding: 0 24px; margin-top: 20px; }
-.estimator-summary { position: sticky; top: 96px; }
+.estimator-summary { position: static; }
 .summary-card { background: var(--navy); border-radius: var(--radius); padding: 24px; color: #fff; }
 .summary-head { display: flex; align-items: center; gap: 9px; padding-bottom: 16px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
 .summary-head h3 { color: #fff; font-size: 1rem; }
