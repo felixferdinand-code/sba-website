@@ -732,8 +732,8 @@ a.contact-line:hover strong { color: var(--orange-dark); }
 .avatar-sm { width: 32px; height: 32px; font-size: 10.5px; border-radius: 8px; }
 .avatar-lg { width: 52px; height: 52px; font-size: 15px; border-radius: 13px; }
 .admin-shell { min-height: 100vh; background: #f4f7fb; }
-.admin-sidebar { position: fixed; inset: 0 auto 0 0; width: 258px; background: var(--navy-950); color: #94a3b8; display: flex; flex-direction: column; padding: 22px 16px 16px; z-index: 1100; }
-.admin-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 20px; }
+.admin-sidebar { position: fixed; inset: 0 auto 0 0; width: 258px; background: var(--navy-950); color: #94a3b8; display: flex; flex-direction: column; padding: 10px 16px 16px; z-index: 1100; }
+.admin-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 12px; }
 .admin-sidebar-head .logo { min-width: 0; max-width: 100%; }
 .admin-sidebar-close { display: none; background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .12); color: #fff; }
 .admin-workspace { margin: 0 4px 20px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 9px; background: rgba(255, 255, 255, .03); }
